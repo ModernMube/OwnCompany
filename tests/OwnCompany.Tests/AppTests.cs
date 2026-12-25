@@ -269,8 +269,7 @@ public class AppTests
         office.Gmail.Receive("a1", "Nagy Éva <eva@example.com>", "Időpont a bemutatóra", "Kedves Béla!\n\nMelyik nap lenne jó a jövő héten a bemutatóra? Nekem a szerda délután vagy a péntek a legjobb, és kb. két órára lenne szükségünk.\n\nÜdv,\nÉva");
         office.Gmail.Receive("a2", "Áramszolgáltató <szamla@example.com>", "Januári számla", "A számla összege 18 420 Ft, a fizetési határidő 2027. január 20.");
         office.Gmail.Receive("a3", "Bolt <akcio@example.com>", "Téli kiárusítás", "Minden féláron!", "CATEGORY_PROMOTIONS");
-        string _no = $"B-{DateTime.Now.Year}/000";
-        office.Claude.BrigiScript.Enqueue(FakeClaude.Says($"{_no}1 | reply | - | Időpontot kér a jövő heti bemutatóra, szerda délután vagy péntek jó neki.\n{_no}2 | task | 2027-01-20T12:00 | 18 420 Ft-os áramszámla, január 20-ig kell befizetni."));
+        office.Claude.BrigiScript.Enqueue(FakeClaude.Says($"1 | reply | - | Időpontot kér a jövő heti bemutatóra, szerda délután vagy péntek jó neki.\n2 | task | 2027-01-20T12:00 | 18 420 Ft-os áramszámla, január 20-ig kell befizetni."));
         await office.Gmail.Approve(main.Setup.GmailPage!.ToString());
         await _until(main, () => main.Setup.IsGmailReady, "mailbox");
         window.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.IsEffectivelyVisible).ScrollToEnd();
@@ -297,7 +296,7 @@ public class AppTests
         _shoot(window, "iroda-vazlat");
 
         _click(window, "Iktató");
-        await _until(main, () => main.Registry.Letters.Count == 3, "registry");
+        await _until(main, () => main.Registry.Letters.Count == 2, "registry");
         Assert.False(main.IsInOffice || main.IsInWorkspace);
         _shoot(window, "iktato-ures");
         main.Registry.Search = "idopont";
@@ -305,10 +304,13 @@ public class AppTests
         main.Registry.Selected = main.Registry.Letters[0];
         await _until(main, () => main.Registry.HasOpened, "opened letter");
         main.Registry.Search = "";
-        await _until(main, () => main.Registry.Letters.Count == 3, "all again");
+        await _until(main, () => main.Registry.Letters.Count == 2, "all again");
         _shoot(window, "iktato");
         main.Registry.SortedAs = main.Registry.Sorts.Single(k => k.Value == LetterKind.Info);
         await _until(main, () => office.Work.Get(_task)!.Status == WorkStatus.Rejected, "taken off the desk");
+        await _until(main, () => main.Registry.Letters.Count == 1 && !main.Registry.HasOpened, "taken out of the list");
+        main.Registry.Selected = main.Registry.Letters[0];
+        await _until(main, () => main.Registry.HasOpened, "the other letter");
         Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
         window.Width = 920;
         window.Height = 640;

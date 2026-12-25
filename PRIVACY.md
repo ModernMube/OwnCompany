@@ -26,7 +26,7 @@ The developer (ModernMube) provides the program, runs no service for it and does
 | --- | --- | --- |
 | Tasks, notes, deadlines, reminders | organising the work | database on your machine |
 | Messages exchanged on Telegram | answering you and remembering the conversation | database on your machine, temporarily in the relay |
-| Incoming mail: sender, subject, text, attachments, time | registering, sorting and searching letters | database and `documents` folder on your machine |
+| Incoming mail: sender, subject, text, attachments, time | sorting letters, registering and searching the ones that matter | database and `documents` folder on your machine |
 | Your Gmail address, your Telegram ID, the name of the bot | setting up the connections | on your machine |
 | The bot token, the Google client details and the Gmail access | signing in | the Keychain on macOS, elsewhere a file only you can read |
 | Names, pictures and instructions you give to the colleagues (the program's AI agents) | customisation | database on your machine |
@@ -50,8 +50,8 @@ needs:
 - the sender, subject, time, attachment names and the beginning of the text of letters waiting to be sorted,
 - a longer part of a letter if a task is about it, or if the program has to find a letter.
 
-The program doesn't send the contents of attachments. Letters that Gmail put under Promotions, Social or Forums are normally sorted
-without Claude. They can still be sent if you have sorted a letter from the same sender by hand before, or if they come up in a search.
+The program doesn't send the contents of attachments. Letters that Gmail put under Promotions, Social or Forums are
+neither downloaded nor sent to Claude.
 
 How long Anthropic keeps the data, and whether it uses it to improve its models, depends on the type and the privacy settings of your
 Claude account. You can check these in Claude's settings. Claude Code itself may also send operational data to Anthropic.
@@ -69,7 +69,9 @@ them. The program only processes messages from the owner and drops those from an
 ### Gmail (Google)
 
 If you connect your mailbox, the program only asks for permission to read it (`gmail.readonly`). It downloads incoming mail starting
-from two days before the connection was made.
+from two days before the connection was made, except what Gmail put under Promotions, Social or Forums. Letters that Brigi
+sorts as news or ads are deleted from your machine right after that. Only their Gmail ID, their time and your Gmail address are kept, so
+that they aren't downloaded again. A letter you sort as news or an ad yourself only disappears from the list.
 
 The program uses data from Gmail only to register, sort and search letters, and for the tasks related to them. It doesn't use this data
 for advertising and doesn't sell it. The data leaves your machine only as described above, to Claude and Telegram.
@@ -88,7 +90,7 @@ policies give the details.
 ## How long is the data kept?
 
 - **On your machine:** tasks, letters, conversations and the audit log stay until you delete them. The program doesn't delete any of
-  them by itself.
+  them by itself, except the letters Brigi sorts as news or ads.
 - **In the relay:** the text of delivered messages is deleted after 7 days by default. The ID and time of sent messages are kept, so
   that nothing goes out twice.
 - **Error log:** files for at most 30 days are kept.

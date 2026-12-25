@@ -76,7 +76,7 @@ public class FakeGmail : FakeServer
             int _from = int.Parse(pageToken ?? "0");
             lock (_mails)
             {
-                List<string> _ids = _mails.Where(m => m.at > _after).OrderByDescending(m => m.at).Select(m => m.id).ToList();
+                List<string> _ids = _mails.Where(m => m.at > _after && !m.json["labelIds"]!.AsArray().Any(l => q.Contains("-category:" + l!.ToString().Replace("CATEGORY_", "").ToLower()))).OrderByDescending(m => m.at).Select(m => m.id).ToList();
                 JsonObject _page = new JsonObject { ["messages"] = new JsonArray(_ids.Skip(_from).Take(5).Select(i => (JsonNode)new JsonObject { ["id"] = i }).ToArray()) };
                 if (_ids.Count > _from + 5) _page["nextPageToken"] = (_from + 5).ToString();
                 return Results.Json(_page);

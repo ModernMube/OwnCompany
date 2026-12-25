@@ -10,7 +10,7 @@ mail yet, that comes with its own gate in phase 3.
 | `OwnCompany.Core` | both | shared models and the SQLite helper |
 | `OwnCompany.Relay` | VPS | receives and stores Telegram messages, sends replies and reminders |
 | `OwnCompany.Worker` | main machine | task list, audit log, scheduler, mailbox, and the agents: Szintia, Ádám, Brigi, Veronika |
-| `OwnCompany.App` | main machine | the owner's window: Iroda (what waits for a decision), Munkaterület (who does what) and Iktató (every letter) |
+| `OwnCompany.App` | main machine | the owner's window: Iroda (what waits for a decision), Munkaterület (who does what) and Iktató (the letters that matter) |
 
 A message is confirmed to Telegram only after the relay saved it, and marked delivered on the VPS only after the
 worker saved it as a task. The chat id + message id pair is unique in the task list, so a resend changes nothing.
@@ -70,9 +70,10 @@ in the app, then comes the sign-in in the browser. An External app has to be pub
 
 The program only asks for `gmail.readonly`, so it can't send, delete or label anything. The sorting is kept in our own registry.
 
-The worker looks into the mailbox every `MailMinutes` (10), starting from the moment of the sign-in. Each letter gets a number like
-`B-2026/0001`, and the whole mail is saved into `documents` in the data folder. What Gmail put under Promotions or Social is sorted
-without a model. The rest goes to Brigi ten at a time, and she has no tools while reading them, so a letter can't make her do anything.
+The worker looks into the mailbox every `MailMinutes` (10), starting from the moment of the sign-in. What Gmail put
+under Promotions, Social or Forums isn't downloaded at all. The rest goes to Brigi ten at a time, and she has no tools while reading
+them, so a letter can't make her do anything. News and ads are dropped after that, only their Gmail id stays so they don't come in
+again. The others get a number like `B-2026/0001`, with the whole mail in `documents` in the data folder.
 Letters that need a reply or some action, and those with a deadline, get onto the owner's desk, and a reminder comes a day before the
 deadline. The kind can be changed in the Iktató, Brigi is told about it at that sender's next letter. `/ma` on Telegram lists
 what waits for the owner, also without a model.

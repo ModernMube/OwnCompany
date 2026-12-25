@@ -31,7 +31,7 @@ public static class Texts
     public const string OpenList = "Folyamatban és időzítve:";
 
     public const string TodayOffice = "Az Irodában {0} dolog vár rád.";
-    public const string TodayLetters = "Ma {0} levél jött, ebből {1} igényel tőled valamit.";
+    public const string TodayLetters = "Brigi ma {0} levelet nézett át, ebből {1} igényel tőled valamit.";
     public const string TodayDue = "Holnap estig lejár:";
     public const string TodayNothingDue = "Holnap estig nincs lejáró határidő.";
     public const string LetterInOffice = "Az Irodában vár egy levél, amivel dolgod van (#{0}): {1}";

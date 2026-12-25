@@ -26,7 +26,7 @@ public class LetterCard
     public Uri Link => new Uri(Entry.Link);
 }
 
-/// <summary>Brigi's book: every letter that came in, with a search over all of them.</summary>
+/// <summary>Brigi's book: the letters that matter, with a search over all of them.</summary>
 public partial class RegistryViewModel : ObservableObject
 {
     private readonly CompanyClient _client;
@@ -61,7 +61,7 @@ public partial class RegistryViewModel : ObservableObject
     public bool HasMailbox => Mail?.State == MailState.Connected;
 
     public List<Choice<LetterKind?>> Kinds { get; } = new List<Choice<LetterKind?>> { new Choice<LetterKind?>("Minden levél", null) }
-        .Concat(Enum.GetValues<LetterKind>().Select(k => new Choice<LetterKind?>(Words.Letter(k), k))).ToList();
+        .Concat(Enum.GetValues<LetterKind>().Where(k => k is not (LetterKind.Info or LetterKind.Ad)).Select(k => new Choice<LetterKind?>(Words.Letter(k), k))).ToList();
 
     public List<Choice<LetterKind>> Sorts { get; } = Enum.GetValues<LetterKind>().Select(k => new Choice<LetterKind>(Words.Letter(k), k)).ToList();
 

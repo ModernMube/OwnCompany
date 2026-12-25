@@ -41,7 +41,7 @@
     <Border Grid.Column="2" Classes="sheet" ClipToBounds="True" IsVisible="{Binding !HasOpened}">
       <StackPanel VerticalAlignment="Center" Spacing="24" Margin="24">
         <Viewbox Width="200" Height="200"><ContentControl Content="{Binding Keeper}" /></Viewbox>
-        <TextBlock Text="Minden beérkező levél itt kap iktatószámot. Válassz egyet a listából." FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="330" TextAlignment="Center" />
+        <TextBlock Text="A fontos leveleid itt kapnak iktatószámot. A tájékoztatókat és a hirdetéseket a Gmailben találod." FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="330" TextAlignment="Center" />
       </StackPanel>
     </Border>
 
@@ -63,7 +63,7 @@
         <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="32,18">
           <WrapPanel ItemSpacing="8" LineSpacing="8">
             <TextBlock Text="Besorolás" VerticalAlignment="Center" FontWeight="SemiBold" />
-            <ComboBox ItemsSource="{Binding Sorts}" SelectedItem="{Binding SortedAs}" PlaceholderText="Besorolásra vár" ToolTip.Tip="Ha átírod, a feladó következő levelénél ezt is figyelembe veszi" />
+            <ComboBox ItemsSource="{Binding Sorts}" SelectedItem="{Binding SortedAs}" PlaceholderText="Besorolásra vár" ToolTip.Tip="Ha átírod, a feladó következő levelénél ezt is figyelembe veszi. A tájékoztató és a hirdetés lekerül erről a listáról" />
             <HyperlinkButton NavigateUri="{Binding Opened.Link}" Content="Megnyitom a Gmailben" />
             <Button Content="Mentés fájlba" Click="_saveFile" />
           </WrapPanel>

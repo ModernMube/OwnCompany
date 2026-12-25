@@ -9,13 +9,14 @@ namespace OwnCompany.Worker.Storage;
 public record Sorting(long Id, LetterKind Kind, DateTime? DueAt, string Summary);
 
 /// <summary>
-/// Brigi's book of letters. Every letter gets a number the moment it arrives, before anybody reads it, and the original
-/// is kept next to it as a file.
+/// Brigi's book of letters. A new one waits here without a number until she has read it. What matters gets a number and the
+/// original stays next to it as a file, of news and ads only Gmail's id is remembered, so they don't come in again.
 /// </summary>
 public class Registry
 {
     private const int _bagSize = 10;
     private const int _longestQuote = 6000;
+    private const string _isListed = "No NOT LIKE '~%' AND (Kind IS NULL OR Kind NOT IN ('Info', 'Ad'))";
     private const string _columns = "Id, No, Direction, At, Partner, Address, Subject, Kind, Summary, DueAt, WorkItemId, Attachments, Hash, Account, ThreadId";
     private readonly CompanyDb _db;
     private readonly OwnerTime _time;
@@ -28,30 +29,22 @@ public class Registry
         _folder = Path.Combine(options.DataFolder, "documents");
     }
 
-    public bool Has(string mailId) => _db.Count("SELECT COUNT(*) FROM Registry WHERE MailId=$id", ("$id", mailId)) > 0;
+    public bool Has(string mailId) => _db.Count("SELECT (SELECT COUNT(*) FROM Registry WHERE MailId=$id) + (SELECT COUNT(*) FROM LeftOut WHERE MailId=$id)", ("$id", mailId)) > 0;
 
     public DateTime? LastArrival(string account)
-        => _db.Query("SELECT At FROM Registry WHERE Account=$account ORDER BY At DESC LIMIT 1", r => (DateTime?)Core.Db.ReadUtc(r, 0), ("$account", account)).FirstOrDefault();
+        => _db.Query("SELECT At FROM Registry WHERE Account=$account UNION ALL SELECT At FROM LeftOut WHERE Account=$account ORDER BY At DESC LIMIT 1", r => (DateTime?)Core.Db.ReadUtc(r, 0), ("$account", account)).FirstOrDefault();
 
-    /// <summary>Registers a letter. With a kind it's done, without one it waits for Brigi. She also gets the ones from senders the owner has sorted by hand.</summary>
-    public void Add(string mailId, string threadId, string account, DateTime at, ParsedMail mail, LetterKind? kind, byte[] raw, string hash)
+    /// <summary>Puts a letter down for Brigi. The ~ says it has no number yet.</summary>
+    public void Add(string mailId, string threadId, string account, DateTime at, ParsedMail mail, byte[] raw, string hash)
     {
         Directory.CreateDirectory(_folder);
         File.WriteAllBytes(_path(mailId), raw);
-        _db.InTransaction(s =>
-        {
-            string _year = "B-" + _time.ToLocal(at).Year + "/";
-            long _count = s.Count("SELECT MAX(CAST(substr(No, $from) AS INTEGER)) FROM Registry WHERE No LIKE $year", ("$from", _year.Length + 1), ("$year", _year + "%"));
-            if (_correctionFor(s, mail.Address) is { } _known && _known != kind) kind = null;
-            return s.Exec("""
-                INSERT OR IGNORE INTO Registry(No, Direction, At, Partner, Address, Subject, Kind, Attachments, Hash, MailId, ThreadId, Account, Text)
-                VALUES($no, 'In', $at, $partner, $address, $subject, $kind, $attachments, $hash, $mail, $thread, $account, $text);
-                INSERT INTO RegistryIndex(rowid, No, Partner, Address, Subject, Summary, Text)
-                SELECT Id, No, Partner, Address, Subject, '', Text FROM Registry WHERE MailId=$mail AND Id NOT IN (SELECT rowid FROM RegistryIndex);
-                """,
-                ("$no", $"{_year}{_count + 1:0000}"), ("$at", at), ("$partner", mail.Partner), ("$address", mail.Address), ("$subject", mail.Subject), ("$kind", kind),
-                ("$attachments", mail.Attachments), ("$hash", hash), ("$mail", mailId), ("$thread", threadId), ("$account", account), ("$text", mail.Text));
-        });
+        _db.Exec("""
+            INSERT OR IGNORE INTO Registry(No, Direction, At, Partner, Address, Subject, Attachments, Hash, MailId, ThreadId, Account, Text)
+            VALUES('~' || $mail, 'In', $at, $partner, $address, $subject, $attachments, $hash, $mail, $thread, $account, $text)
+            """,
+            ("$at", at), ("$partner", mail.Partner), ("$address", mail.Address), ("$subject", mail.Subject),
+            ("$attachments", mail.Attachments), ("$hash", hash), ("$mail", mailId), ("$thread", threadId), ("$account", account), ("$text", mail.Text));
     }
 
     /// <summary>Makes tasks for Brigi out of the letters nobody has looked at.</summary>
@@ -75,17 +68,23 @@ public class Registry
 
     /// <summary>
     /// Writes in what Brigi decided, puts on the owner's desk what belongs there, and sends one message about all of it.
-    /// Returns how many are left, the task is only finished at zero.
+    /// News and ads are dropped. Returns how many are left, the task is only finished at zero.
     /// </summary>
     public int Sort(WorkItem bag, List<Sorting> sorted)
-        => _db.InTransaction(s =>
+    {
+        List<string> _dropped = new List<string>();
+        int _unsorted = _db.InTransaction(s =>
         {
             if (!WorkStore.IsBeingDone(s, bag.Id)) return 0;
             List<WorkItem> _forOwner = new List<WorkItem>();
-            foreach (Sorting _one in sorted)
+            foreach (Sorting _given in sorted)
             {
+                //News with a deadline isn't just news
+                Sorting _one = _given.Kind == LetterKind.Info && _given.DueAt != null ? _given with { Kind = LetterKind.Task } : _given;
+                if (_one.Kind is LetterKind.Info or LetterKind.Ad && _leaveOut(s, _one.Id, bag.Id) is { } _mailId) { _dropped.Add(_mailId); continue; }
                 if (s.Exec("UPDATE Registry SET Kind=$kind, DueAt=$due, Summary=$summary WHERE Id=$id AND BagId=$bag AND Kind IS NULL",
                     ("$kind", _one.Kind), ("$due", _one.DueAt), ("$summary", _one.Summary), ("$id", _one.Id), ("$bag", bag.Id)) == 0) continue;
+                _number(s, _one.Id);
                 s.Exec("UPDATE RegistryIndex SET Summary=$summary WHERE rowid=$id", ("$summary", _one.Summary), ("$id", _one.Id));
                 if (_isForOwner(_one.Kind, _one.DueAt)) _forOwner.Add(_open(s, _one.Id));
             }
@@ -97,6 +96,17 @@ public class Registry
             if (_left == 0) WorkStore.Finish(s, bag.Id);
             return _left;
         });
+        foreach (string _mailId in _dropped) File.Delete(_path(_mailId));
+        return _unsorted;
+    }
+
+    /// <summary>Brigi gave up on these. They get a number unsorted, so the owner can see them.</summary>
+    public void KeepRest(long workId) => _db.InTransaction(s =>
+    {
+        List<long> _rest = s.Query("SELECT Id FROM Registry WHERE BagId=$bag AND Kind IS NULL ORDER BY Id", r => r.GetInt64(0), ("$bag", workId));
+        foreach (long _id in _rest) _number(s, _id);
+        return _rest.Count;
+    });
 
     /// <summary>The owner knows better. The desk follows, and Brigi hears about it at this sender's next letter.</summary>
     public bool Correct(long id, LetterKind kind)
@@ -117,13 +127,16 @@ public class Registry
     {
         string _words = string.Join(' ', Regex.Matches(search, @"[\p{L}\p{M}\p{N}]+").Select(m => $"\"{m.Value}\"*"));
         return _db.Query($"""
-            SELECT {_columns} FROM Registry WHERE ($kind IS NULL OR Kind=$kind)
+            SELECT {_columns} FROM Registry WHERE {_isListed} AND ($kind IS NULL OR Kind=$kind)
             AND ($words='' OR Id IN (SELECT rowid FROM RegistryIndex WHERE RegistryIndex MATCH CASE $words WHEN '' THEN '""' ELSE $words END))
             ORDER BY At DESC LIMIT $count
             """, _read, ("$kind", kind), ("$words", _words), ("$count", count));
     }
 
-    public List<RegistryEntry> Since(DateTime utc) => _db.Query($"SELECT {_columns} FROM Registry WHERE At >= $at", _read, ("$at", utc));
+    /// <summary>What's in the book from that time on, and how many more Brigi read and left out.</summary>
+    public (List<RegistryEntry> kept, int leftOut) Since(DateTime utc) => (
+        _db.Query($"SELECT {_columns} FROM Registry WHERE At >= $at AND {_isListed}", _read, ("$at", utc)),
+        (int)_db.Count("SELECT COUNT(*) FROM LeftOut WHERE At >= $at", ("$at", utc)));
 
     public Letter? Letter(long id) => _letter("Id=$key", id);
 
@@ -146,6 +159,25 @@ public class Registry
 
     private Letter? _letter(string where, object key)
         => _db.Query($"SELECT {_columns}, Text FROM Registry WHERE {where}", r => new Letter(_read(r), r.GetString(15)), ("$key", key)).FirstOrDefault();
+
+    /// <summary>Forgets the letter but for its id. Null if it has a number, those stay in the book for good.</summary>
+    private static string? _leaveOut(DbSession s, long id, long bagId)
+    {
+        s.Exec("INSERT OR IGNORE INTO LeftOut(MailId, Account, At) SELECT MailId, Account, At FROM Registry WHERE Id=$id AND BagId=$bag AND Kind IS NULL AND No LIKE '~%'", ("$id", id), ("$bag", bagId));
+        return s.Query("DELETE FROM Registry WHERE Id=$id AND BagId=$bag AND Kind IS NULL AND No LIKE '~%' RETURNING MailId", r => r.GetString(0), ("$id", id), ("$bag", bagId)).FirstOrDefault();
+    }
+
+    private void _number(DbSession s, long id)
+    {
+        (string _no, DateTime _at) = s.Query("SELECT No, At FROM Registry WHERE Id=$id", r => (r.GetString(0), Core.Db.ReadUtc(r, 1)), ("$id", id)).Single();
+        if (!_no.StartsWith('~')) return;
+        string _year = "B-" + _time.ToLocal(_at).Year + "/";
+        long _count = s.Count("SELECT MAX(CAST(substr(No, $from) AS INTEGER)) FROM Registry WHERE No LIKE $year", ("$from", _year.Length + 1), ("$year", _year + "%"));
+        s.Exec("""
+            UPDATE Registry SET No=$no WHERE Id=$id;
+            INSERT INTO RegistryIndex(rowid, No, Partner, Address, Subject, Summary, Text) SELECT Id, No, Partner, Address, Subject, Summary, Text FROM Registry WHERE Id=$id;
+            """, ("$no", $"{_year}{_count + 1:0000}"), ("$id", id));
+    }
 
     private static bool _isForOwner(LetterKind kind, DateTime? due) => kind is LetterKind.Reply or LetterKind.Task || due != null && kind != LetterKind.Ad;
 

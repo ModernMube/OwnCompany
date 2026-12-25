@@ -19,7 +19,11 @@ public class Brigi : Desk
 
     protected override void GiveUp(WorkItem item, string reason)
     {
-        if (_isBag(item)) Tools.Work.ToOffice(item.Id, OfficeItemKind.Question, Staff.Brigi, Texts.CantSort);
+        if (_isBag(item))
+        {
+            Tools.Registry.KeepRest(item.Id);
+            Tools.Work.ToOffice(item.Id, OfficeItemKind.Question, Staff.Brigi, Texts.CantSort);
+        }
         else Tools.Work.FailSubtask(item, reason, string.Format(Texts.ColleagueFailed, Tools.Staff.NameOf(Staff.Brigi), reason));
     }
 
@@ -47,22 +51,23 @@ public class Brigi : Desk
             RegistryEntry _entry = _letter.Entry;
             string _body = _letter.Text.Length > _longestExcerpt ? _letter.Text[.._longestExcerpt] + "..." : _letter.Text;
             if (Tools.Registry.CorrectionFor(_entry.Address) is { } _kind) _text.AppendLine($"\nNote: the owner sorted this sender's earlier letter as {_kind.ToString().ToLower()}.");
-            _text.AppendLine($"\n<letter no=\"{_entry.No}\">\nFrom: {Registry.Harmless(_entry.Partner)} <{_entry.Address}>\nSubject: {Registry.Harmless(_entry.Subject)}\nReceived: {Tools.Time.Show(_entry.At)}");
+            _text.AppendLine($"\n<letter no=\"{_entry.Id}\">\nFrom: {Registry.Harmless(_entry.Partner)} <{_entry.Address}>\nSubject: {Registry.Harmless(_entry.Subject)}\nReceived: {Tools.Time.Show(_entry.At)}");
             if (_entry.Attachments != "") _text.AppendLine("Attachments: " + Registry.Harmless(_entry.Attachments));
             _text.AppendLine($"\n{Registry.Harmless(_body)}\n</letter>");
         }
         return _text.ToString();
     }
 
-    /// <summary>Null for a line that isn't in the agreed form, that letter goes around again.</summary>
+    /// <summary>Null for a line that isn't in the agreed form, that letter goes around again. A deadline that was over before the letter came is no use.</summary>
     private Sorting? _parse(string line, List<Letter> letters)
     {
         string[] _cells = line.Split('|', 4, StringSplitOptions.TrimEntries);
         if (_cells.Length < 4 || !Enum.TryParse(_cells[1], true, out LetterKind _kind) || !Enum.IsDefined(_kind) || _cells[3] == "") return null;
-        if (letters.FirstOrDefault(l => l.Entry.No == _cells[0]) is not { } _letter) return null;
+        if (letters.FirstOrDefault(l => l.Entry.Id.ToString() == _cells[0]) is not { } _letter) return null;
         try
         {
             DateTime? _due = _cells[2] is "-" or "" ? null : Tools.Time.Parse(_cells[2]);
+            if (_due < _letter.Entry.At) _due = null;
             return new Sorting(_letter.Entry.Id, _kind, _due, _cells[3].Length > _longestSummary ? _cells[3][.._longestSummary] + "..." : _cells[3]);
         }
         catch (ArgumentException)
@@ -79,12 +84,12 @@ public class Brigi : Desk
                 new ToolField[]
                 {
                     new ToolField("words", "One or two telling words, beginnings are enough. Leave out to see the latest letters", false),
-                    new ToolField("kind", "reply, task, invoice, info or ad", false),
+                    new ToolField("kind", "reply, task or invoice", false),
                 },
                 input =>
                 {
                     LetterKind? _kind = null;
-                    if (input.Optional("kind") is { } _name) _kind = Enum.TryParse(_name, true, out LetterKind _parsed) ? _parsed : throw new ArgumentException("kind has to be reply, task, invoice, info or ad");
+                    if (input.Optional("kind") is { } _name) _kind = Enum.TryParse(_name, true, out LetterKind _parsed) ? _parsed : throw new ArgumentException("kind has to be reply, task or invoice");
                     List<RegistryEntry> _found = Tools.Registry.Find(input.Optional("words") ?? "", _kind, 20);
                     return _found.Count == 0 ? "Nothing like that in the registry." : string.Join("\n", _found.Select(e =>
                         $"{e.No}, {Tools.Time.Show(e.At)}, {e.Partner} <{e.Address}>: {e.Subject}{(e.Summary == "" ? "" : " - " + e.Summary)}{(e.DueAt == null ? "" : $" (due {Tools.Time.Show(e.DueAt)})")}"));

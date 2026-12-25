@@ -38,10 +38,10 @@ public class Szintia : Desk
         DateTime _midnight = Tools.Time.FromLocal(Tools.Time.ToLocal(DateTime.UtcNow).Date);
         List<WorkItem> _open = Tools.Work.Open();
         List<WorkItem> _due = _open.Where(w => w.SourceType != "reminder" && w.ParentId == null && w.DueAt < _midnight.AddDays(2)).OrderBy(w => w.DueAt).ToList();
-        List<RegistryEntry> _letters = Tools.Registry.Since(_midnight);
+        (List<RegistryEntry> _letters, int _leftOut) = Tools.Registry.Since(_midnight);
 
         string _text = string.Format(Texts.TodayOffice, _open.Count(w => w.Status == WorkStatus.InOffice));
-        _text += "\n" + string.Format(Texts.TodayLetters, _letters.Count, _letters.Count(l => l.Kind is LetterKind.Reply or LetterKind.Task));
+        _text += "\n" + string.Format(Texts.TodayLetters, _letters.Count + _leftOut, _letters.Count(l => l.Kind is LetterKind.Reply or LetterKind.Task));
         if (_due.Count == 0) return _text + "\n" + Texts.TodayNothingDue;
         return _text + "\n" + Texts.TodayDue + "\n" + string.Join("\n", _due.Select(w => $"• {Tools.Time.ToLocal(w.DueAt!.Value):MM.dd. HH:mm} {w.Title} (#{w.Id})"));
     }

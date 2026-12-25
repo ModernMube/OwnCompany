@@ -87,6 +87,11 @@ public class CompanyDb : Db
         CREATE INDEX IF NOT EXISTS IX_Registry_Address ON Registry(Address);
         CREATE VIRTUAL TABLE IF NOT EXISTS RegistryIndex USING fts5(No, Partner, Address, Subject, Summary, Text, tokenize='unicode61 remove_diacritics 2');
 
+        CREATE TABLE IF NOT EXISTS LeftOut(
+            MailId TEXT PRIMARY KEY,
+            Account TEXT NOT NULL,
+            At TEXT NOT NULL);
+
         CREATE TABLE IF NOT EXISTS Audit(
             Id INTEGER PRIMARY KEY AUTOINCREMENT,
             At TEXT NOT NULL,

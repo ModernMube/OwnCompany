@@ -7,8 +7,8 @@ using OwnCompany.Worker.Storage;
 namespace OwnCompany.Worker.Mail;
 
 /// <summary>
-/// Brings the new letters in and registers them, no model involved. What Gmail already knows to be promotion doesn't even
-/// get to Brigi, the rest goes to her in bags so one run deals with many.
+/// Brings the new letters to Brigi, in bags so one run deals with many. What Gmail already put under Promotions, Social or
+/// Forums isn't even downloaded.
 /// </summary>
 public class MailWatcher : BackgroundService
 {
@@ -65,7 +65,7 @@ public class MailWatcher : BackgroundService
             _log.LogWarning("Can't read the mailbox: {Error}", ex.Message);
             _mail.Trouble = ex.Message == Texts.GmailApiOff ? ex.Message : string.Format(Texts.GmailDown, ex.Message);
         }
-        //Letters that made it into the book get sorted even if the rest didn't come through
+        //Letters that made it here get sorted even if the rest didn't come through
         _registry.Pack();
     }
 
@@ -80,7 +80,7 @@ public class MailWatcher : BackgroundService
         string? _page = null;
         do
         {
-            string _query = Uri.EscapeDataString($"in:inbox -from:me after:{new DateTimeOffset(_since).ToUnixTimeSeconds()}");
+            string _query = Uri.EscapeDataString($"in:inbox -from:me -category:promotions -category:social -category:forums after:{new DateTimeOffset(_since).ToUnixTimeSeconds()}");
             JsonNode _list = (await _mail.Get($"messages?maxResults=100&q={_query}{(_page == null ? "" : "&pageToken=" + Uri.EscapeDataString(_page))}", token))!;
             _ids.AddRange(_list["messages"]?.AsArray().Select(m => m!["id"]!.ToString()) ?? new string[0]);
             _page = _list["nextPageToken"]?.ToString();
@@ -107,11 +107,8 @@ public class MailWatcher : BackgroundService
             _mail = new ParsedMail("?", "", Texts.NoSubject, "", message["snippet"]?.ToString() ?? "");
         }
 
-        string[] _labels = message["labelIds"]?.AsArray().Select(l => l!.ToString()).ToArray() ?? new string[0];
-        LetterKind? _kind = _labels.Contains("CATEGORY_PROMOTIONS") ? LetterKind.Ad
-            : _labels.Contains("CATEGORY_SOCIAL") || _labels.Contains("CATEGORY_FORUMS") ? LetterKind.Info : null;
         _registry.Add(id, message["threadId"]!.ToString(), account, DateTimeOffset.FromUnixTimeMilliseconds(long.Parse(message["internalDate"]!.ToString())).UtcDateTime,
-            _mail, _kind, _raw, Convert.ToHexString(SHA256.HashData(_raw)));
+            _mail, _raw, Convert.ToHexString(SHA256.HashData(_raw)));
     }
 
     private static string _padded(string text) => text.PadRight((text.Length + 3) / 4 * 4, '=');
