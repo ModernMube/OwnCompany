@@ -1,0 +1,21 @@
+[Unit]
+Description=OwnCompany Telegram relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ownco-relay
+WorkingDirectory=/opt/owncompany-relay
+ExecStart=/opt/owncompany-relay/OwnCompany.Relay --Relay:DbPath=/var/lib/owncompany-relay/relay.db
+EnvironmentFile=/etc/owncompany-relay.env
+StateDirectory=owncompany-relay
+StateDirectoryMode=0700
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

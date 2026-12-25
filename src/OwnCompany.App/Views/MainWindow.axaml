@@ -1,0 +1,87 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:OwnCompany.App.ViewModels"
+        xmlns:v="using:OwnCompany.App.Views"
+        x:Class="OwnCompany.App.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="OwnCompany" Width="1240" Height="840" MinWidth="920" MinHeight="640"
+        Icon="/Assets/desk.png"
+        Background="{DynamicResource Floor}" Foreground="{DynamicResource Ink}">
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" Margin="24,18,24,24">
+    <DockPanel IsVisible="{Binding IsWorking}">
+      <Button DockPanel.Dock="Right" Classes="accent" Content="Új feladat" Command="{Binding StartWritingCommand}" VerticalAlignment="Center" />
+      <Button DockPanel.Dock="Right" Content="Beállítások" Command="{Binding OpenSetupCommand}" Margin="0,0,8,0" VerticalAlignment="Center" />
+      <Button DockPanel.Dock="Right" Content="Leállítás" Margin="0,0,8,0" VerticalAlignment="Center">
+        <Button.Flyout>
+          <Flyout Placement="BottomEdgeAlignedRight">
+            <StackPanel Spacing="10" MaxWidth="280">
+              <TextBlock TextWrapping="Wrap" Text="Leáll a cég, és az app is kilép. A munkatársaid nem dolgoznak, és a Telegramra sem válaszol senki, amíg újra meg nem nyitod." />
+              <Button Classes="accent" Content="Leállítom és kilépek" Command="{Binding StopCompanyCommand}" />
+            </StackPanel>
+          </Flyout>
+        </Button.Flyout>
+      </Button>
+      <Border DockPanel.Dock="Right" Classes="rooms" Padding="18,0" Height="38" Margin="0,0,8,0" IsVisible="{Binding HasQuota}" ToolTip.Tip="{Binding QuotaHint}">
+        <StackPanel Orientation="Horizontal" Spacing="18" VerticalAlignment="Center">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="faint" Text="{Binding FiveHourText}" FontWeight="SemiBold" />
+            <ProgressBar Classes="quota" Value="{Binding FiveHourUsed}" />
+          </StackPanel>
+          <StackPanel Spacing="4">
+            <TextBlock Classes="faint" Text="{Binding WeeklyText}" FontWeight="SemiBold" />
+            <ProgressBar Classes="quota" Value="{Binding WeeklyUsed}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+      <Border Classes="rooms" HorizontalAlignment="Left">
+        <StackPanel Orientation="Horizontal">
+          <RadioButton Classes="room" GroupName="Room" Content="Iroda" IsChecked="{Binding IsInOffice}" />
+          <RadioButton Classes="room" GroupName="Room" Content="Munkaterület" IsChecked="{Binding IsInWorkspace, Mode=OneWay}" />
+          <RadioButton Classes="room" GroupName="Room" Content="Iktató" IsChecked="{Binding IsInRegistry}" />
+        </StackPanel>
+      </Border>
+    </DockPanel>
+
+    <Border Grid.Row="1" Classes="sheet" Padding="20,12" Margin="0,14,0,0" IsVisible="{Binding IsOffline}">
+      <TextBlock TextWrapping="Wrap" Text="A háttérprogram még nem fut, most indítom. Ha fél perc után is ezt látod, a hiba oka a logs mappában van, az OwnCompany adatai között." />
+    </Border>
+
+    <Border Grid.Row="2" Classes="sheet" Padding="20,12" Margin="0,14,0,0">
+      <Border.IsVisible>
+        <MultiBinding Converter="{x:Static BoolConverters.And}"><Binding Path="IsWorking" /><Binding Path="Warning" Converter="{x:Static StringConverters.IsNotNullOrEmpty}" /></MultiBinding>
+      </Border.IsVisible>
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="Megnézem" Command="{Binding OpenSetupCommand}" Margin="12,0,0,0" />
+        <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Text="{Binding Warning}" />
+      </DockPanel>
+    </Border>
+
+    <Border Grid.Row="3" Classes="sheet" Padding="20,12" Margin="0,14,0,0">
+      <Border.IsVisible>
+        <MultiBinding Converter="{x:Static BoolConverters.And}"><Binding Path="IsWorking" /><Binding Path="QuotaWarning" Converter="{x:Static StringConverters.IsNotNullOrEmpty}" /></MultiBinding>
+      </Border.IsVisible>
+      <TextBlock TextWrapping="Wrap" Text="{Binding QuotaWarning}" />
+    </Border>
+
+    <Border Grid.Row="4" Classes="sheet" Padding="24" Margin="0,14,0,0" IsVisible="{Binding IsWriting}">
+      <StackPanel Spacing="10">
+        <TextBlock Classes="faint" Text="{Binding ManagerLine}" />
+        <TextBox Text="{Binding NewTitle}" PlaceholderText="Mit kell megcsinálni?" />
+        <TextBox Text="{Binding NewDetails}" PlaceholderText="Részletek" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" MaxHeight="200" />
+        <TextBlock Text="{Binding NewMessage}" IsVisible="{Binding NewMessage.Length}" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Classes="accent" Content="Átadom" Command="{Binding SendRequestCommand}" />
+          <Button Content="Mégse" Command="{Binding StopWritingCommand}" />
+          <ToggleButton Content="Sürgős" IsChecked="{Binding IsNewUrgent}" ToolTip.Tip="Akkor is elindul, ha fogytán a Claude-keret" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <v:SetupView Grid.Row="5" DataContext="{Binding Setup}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsSettingUp}" />
+    <Panel Grid.Row="5" Margin="0,20,0,0" IsVisible="{Binding IsWorking}">
+      <v:OfficeView DataContext="{Binding Office}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsInOffice}" />
+      <v:WorkspaceView DataContext="{Binding Workspace}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsInWorkspace}" />
+      <v:RegistryView DataContext="{Binding Registry}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsInRegistry}" />
+    </Panel>
+  </Grid>
+</Window>

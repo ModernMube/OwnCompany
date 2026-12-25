@@ -1,0 +1,131 @@
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using OwnCompany.Core;
+
+namespace OwnCompany.App.ViewModels;
+
+/// <summary>Walks the owner through the start: Claude first, then the Telegram bot.</summary>
+public partial class SetupViewModel : ObservableObject
+{
+    private readonly CompanyClient _client;
+    private readonly Func<Task> _refresh;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Statement), nameof(IsClaudeMissing), nameof(CanSignIn), nameof(IsSigningIn), nameof(IsClaudeReady), nameof(ClaudeLine), nameof(ClaudeError),
+        nameof(IsBotMissing), nameof(IsPairing), nameof(IsBotReady), nameof(TelegramLine), nameof(TelegramError), nameof(PairLink), nameof(PairCode), nameof(FinishText),
+        nameof(HasMail), nameof(IsClientMissing), nameof(CanOpenGmail), nameof(IsOpeningGmail), nameof(IsGmailReady), nameof(GmailError), nameof(GmailLine), nameof(GmailPage))]
+    [NotifyCanExecuteChangedFor(nameof(FinishCommand))]
+    private SetupStatus? _status;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsBotMissing), nameof(IsPairing), nameof(IsBotReady))]
+    private bool _isChangingBot;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ConnectBotCommand))]
+    private string _token = "";
+
+    [ObservableProperty] private string _message = "";
+
+    public SetupViewModel(CompanyClient client, Func<Task> refresh)
+    {
+        _client = client;
+        _refresh = refresh;
+    }
+
+    private ClaudeState? _claude => Status?.Claude.State;
+    private TelegramState? _telegram => Status?.Telegram.State;
+
+    public string Statement => !IsClaudeReady ? "Először Claude-ot kötjük be."
+        : _telegram == TelegramState.Missing ? "Most jön a Telegram."
+        : _telegram == TelegramState.WaitingForOwner ? "Írj rá a botodra." : "Minden készen áll.";
+
+    public bool IsClaudeMissing => _claude == ClaudeState.Missing;
+    public bool CanSignIn => _claude is ClaudeState.SignedOut or ClaudeState.NoSubscription;
+    public bool IsSigningIn => _claude == ClaudeState.SigningIn;
+    public bool IsClaudeReady => _claude == ClaudeState.Ready;
+    public string ClaudeError => _claude == ClaudeState.NoSubscription ? "Ehhez a fiókhoz nem tartozik fizetős előfizetés. Jelentkezz be azzal, amelyikhez igen." : Status?.Claude.Error ?? "";
+
+    public string ClaudeLine
+    {
+        get
+        {
+            string _plan = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(Status?.Claude.Plan ?? "");
+            string _ends = Status?.Claude.SignInEnds is { } _date ? $" A bejelentkezés eddig él: {Words.When(_date)}." : "";
+            return $"Bejelentkezve, {_plan} előfizetéssel.{_ends}";
+        }
+    }
+
+    public bool IsBotMissing => _telegram == TelegramState.Missing || IsChangingBot;
+    public bool IsPairing => _telegram == TelegramState.WaitingForOwner && !IsChangingBot;
+    public bool IsBotReady => _telegram is TelegramState.Connected or TelegramState.OnVps && !IsChangingBot;
+    public string TelegramError => Status?.Telegram.Error ?? "";
+    public string TelegramLine => _telegram == TelegramState.OnVps ? "A bot a VPS-en fut." : $"Összekötve: @{Status?.Telegram.BotName}. Csak a te üzeneteidre válaszol.";
+    public string PairCode => Status?.Telegram.PairCode ?? "";
+    public Uri? PairLink => PairCode == "" ? null : new Uri($"https://t.me/{Status!.Telegram.BotName}?start={PairCode}");
+    public string FinishText => IsBotReady ? "Kezdhetjük" : "Kezdjük Telegram nélkül";
+
+    private MailState? _mail => Status?.Mail?.State;
+
+    public bool HasMail => IsClaudeReady && _mail != null;
+    public bool IsClientMissing => _mail == MailState.Missing;
+    public bool CanOpenGmail => _mail == MailState.SignedOut;
+    public bool IsOpeningGmail => _mail == MailState.SigningIn;
+    public bool IsGmailReady => _mail == MailState.Connected;
+    public string GmailError => Status?.Mail?.Error ?? "";
+    public string GmailLine => $"Összekötve: {Status?.Mail?.Address}. A program csak olvasni tudja a leveleidet, küldeni és törölni nem.";
+    public Uri? GmailPage => Status?.Mail?.SignInUrl is { } _url ? new Uri(_url) : null;
+
+    public Task TakeGoogleClient(string json) => _do(() => _client.SetGoogleClient(json));
+
+    /// <summary>The page to open in the browser, null if we didn't get that far.</summary>
+    public async Task<Uri?> StartGmail()
+    {
+        string _url = "";
+        await _do(async () => _url = await _client.SignInToGmail());
+        return _url == "" ? null : new Uri(_url);
+    }
+
+    [RelayCommand]
+    private Task ForgetGmail() => _do(_client.ForgetGmail);
+
+    [RelayCommand]
+    private Task SignIn() => _do(() => _client.SignInToClaude());
+
+    [RelayCommand(CanExecute = nameof(CanConnect))]
+    private Task ConnectBot() => _do(async () =>
+    {
+        await _client.ConnectBot(Token);
+        Token = "";
+        IsChangingBot = false;
+    });
+
+    private bool CanConnect() => !string.IsNullOrWhiteSpace(Token);
+
+    [RelayCommand]
+    private void ChangeBot() => IsChangingBot = !IsChangingBot;
+
+    [RelayCommand(CanExecute = nameof(IsClaudeReady))]
+    private Task Finish() => _do(async () =>
+    {
+        await _client.FinishSetup();
+        Closed?.Invoke();
+    });
+
+    public event Action? Closed;
+
+    private async Task _do(Func<Task> step)
+    {
+        try
+        {
+            await step();
+            Message = "";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            Message = "Nem sikerült, a háttérprogram nem válaszol. Próbáld újra.";
+        }
+        await _refresh();
+    }
+}

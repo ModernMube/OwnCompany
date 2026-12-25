@@ -1,0 +1,137 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:OwnCompany.App.ViewModels"
+             x:Class="OwnCompany.App.Views.WorkspaceView"
+             x:DataType="vm:WorkspaceViewModel" x:Name="Root">
+  <UserControl.Styles>
+    <Style Selector="Button.card.working" x:DataType="vm:WorkCard">
+      <Setter Property="Background" Value="{Binding Person.Color}" /><Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.card.working TextBlock.faint"><Setter Property="Foreground" Value="White" /></Style>
+    <Style Selector="Button.card.finished"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="{DynamicResource Line}" /></Style>
+    <Style Selector="Button.person"><Setter Property="Padding" Value="8,12" /><Setter Property="CornerRadius" Value="24" /></Style>
+    <Style Selector="Button.person.picked" x:DataType="vm:DeskView"><Setter Property="BorderBrush" Value="{Binding Person.Color}" /></Style>
+    <Style Selector="Button.person.away Viewbox"><Setter Property="Opacity" Value="0.45" /></Style>
+    <Style Selector="Border.state"><Setter Property="Background" Value="{DynamicResource Lane}" /><Setter Property="CornerRadius" Value="12" /><Setter Property="Padding" Value="10,4" /></Style>
+    <Style Selector="Border.state.busy" x:DataType="vm:DeskView"><Setter Property="Background" Value="{Binding Person.Color}" /></Style>
+    <Style Selector="Border.state.busy TextBlock"><Setter Property="Foreground" Value="White" /></Style>
+  </UserControl.Styles>
+  <UserControl.DataTemplates>
+    <DataTemplate x:DataType="vm:WorkCard">
+      <Button Classes="card" Classes.working="{Binding IsWorking}" Classes.finished="{Binding IsFinished}" Margin="0,0,0,8"
+              Command="{Binding #Root.((vm:WorkspaceViewModel)DataContext).SelectCommand}" CommandParameter="{Binding}">
+        <StackPanel Spacing="10">
+          <TextBlock Text="{Binding Title}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+          <Grid ColumnDefinitions="Auto,*">
+            <ContentControl Content="{Binding Person}" />
+            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+              <TextBlock Classes="faint" Text="{Binding Holder}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Classes="faint" Text="{Binding Line}" TextWrapping="Wrap" />
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+      </Button>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <Grid RowDefinitions="Auto,Auto,*" ColumnDefinitions="*,Auto">
+    <ScrollViewer x:Name="Team" Grid.ColumnSpan="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+      <ItemsControl ItemsSource="{Binding Desks}" MinWidth="{Binding Desks.Count, Converter={x:Static vm:Words.DesksWidth}}" Margin="0,0,-10,0">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:DeskView">
+            <Button Classes="card person" Classes.picked="{Binding IsPicked}" Classes.away="{Binding IsAway}" Margin="0,0,10,0" ToolTip.Tip="{Binding Load}"
+                    Click="_openFile" CommandParameter="{Binding}">
+              <StackPanel HorizontalAlignment="Center">
+                <Viewbox Width="84" Height="84"><ContentControl Content="{Binding Person}" /></Viewbox>
+                <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,8,0,0" />
+                <TextBlock Classes="faint" Text="{Binding Role}" HorizontalAlignment="Center" />
+                <Border Classes="state" Classes.busy="{Binding IsBusy}" HorizontalAlignment="Center" Margin="0,8,0,0">
+                  <TextBlock Text="{Binding State}" FontSize="11" FontWeight="SemiBold" />
+                </Border>
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+    <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" ItemSpacing="8" LineSpacing="8" Margin="0,16">
+      <TextBox Width="170" CornerRadius="19" Text="{Binding Search}" PlaceholderText="Keresés" />
+      <ComboBox ItemsSource="{Binding Colleagues}" SelectedItem="{Binding Colleague}" />
+      <ComboBox ItemsSource="{Binding Statuses}" SelectedItem="{Binding Status}" />
+      <ComboBox ItemsSource="{Binding Sources}" SelectedItem="{Binding Source}" />
+      <CalendarDatePicker SelectedDate="{Binding From}" PlaceholderText="Ettől a naptól" />
+      <CalendarDatePicker SelectedDate="{Binding To}" PlaceholderText="Eddig a napig" />
+      <ToggleButton Content="Lezártak is" IsChecked="{Binding WithFinished}" />
+      <Button Content="Szűrők törlése" Command="{Binding ClearFiltersCommand}" />
+    </WrapPanel>
+
+    <ItemsControl Grid.Row="2" ItemsSource="{Binding Lanes}" Margin="0,0,-10,0">
+      <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:Lane">
+          <Border Background="{DynamicResource Lane}" CornerRadius="26" Margin="0,0,10,0" Padding="8,14,8,8" ClipToBounds="True">
+            <DockPanel>
+              <DockPanel DockPanel.Dock="Top" Margin="10,0,10,12">
+                <TextBlock DockPanel.Dock="Right" Classes="faint" Text="{Binding Cards.Count}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+              </DockPanel>
+              <ScrollViewer><ItemsControl ItemsSource="{Binding Cards}" /></ScrollViewer>
+            </DockPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <Border Grid.Row="2" Grid.Column="1" Classes="sheet" ClipToBounds="True" Width="360" Margin="20,0,0,0" IsVisible="{Binding HasSelected}">
+      <ScrollViewer>
+        <StackPanel Margin="22,18" Spacing="12">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Bezárás" Command="{Binding CloseDetailsCommand}" />
+            <TextBlock Text="{Binding Selected.Number}" FontSize="19" FontWeight="Bold" VerticalAlignment="Center" />
+          </DockPanel>
+          <TextBlock Classes="faint" Text="{Binding Facts}" TextWrapping="Wrap" />
+
+          <StackPanel Spacing="4"><TextBlock Classes="faint" Text="Cím" /><TextBox Text="{Binding Title}" TextWrapping="Wrap" IsReadOnly="{Binding !CanEdit}" /></StackPanel>
+          <StackPanel Spacing="4"><TextBlock Classes="faint" Text="Részletek" /><TextBox Text="{Binding Details}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" MaxHeight="260" IsReadOnly="{Binding !CanEdit}" /></StackPanel>
+          <StackPanel Spacing="4"><TextBlock Classes="faint" Text="Határidő" /><TextBox Text="{Binding Due}" PlaceholderText="nincs" IsReadOnly="{Binding !CanEdit}" /></StackPanel>
+          <StackPanel Spacing="4" IsVisible="{Binding IsTimed}"><TextBlock Classes="faint" Text="Indulás" /><TextBox Text="{Binding Start}" /></StackPanel>
+
+          <TextBlock Text="{Binding Message}" TextWrapping="Wrap" IsVisible="{Binding Message.Length}" />
+          <ToggleButton Content="Sürgős" IsChecked="{Binding IsUrgent}" IsVisible="{Binding CanEdit}" ToolTip.Tip="Akkor is elindul, ha fogytán a Claude-keret" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="accent" Content="Mentés" Command="{Binding SaveCommand}" IsVisible="{Binding CanEdit}" />
+            <Button Content="Elvetem" IsVisible="{Binding CanCancel}">
+              <Button.Flyout>
+                <Flyout>
+                  <StackPanel Spacing="10" MaxWidth="260">
+                    <TextBlock TextWrapping="Wrap" Text="A feladat a részfeladataival együtt az elvetettek közé kerül." />
+                    <Button Content="Igen, elvetem" Command="{Binding CancelCommand}" />
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
+          </StackPanel>
+
+          <StackPanel IsVisible="{Binding Subtasks.Count}"><TextBlock Text="Részfeladatok" FontWeight="SemiBold" Margin="0,8,0,8" /><ItemsControl ItemsSource="{Binding Subtasks}" /></StackPanel>
+          <ItemsControl ItemsSource="{Binding Notes}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:NoteLine">
+                <Grid ColumnDefinitions="Auto,*" Margin="0,6">
+                  <ContentControl Content="{Binding Person}" VerticalAlignment="Top" />
+                  <Border Grid.Column="1" Margin="10,0,0,0" Padding="14,11" CornerRadius="6,18,18,18" Background="{DynamicResource Floor}">
+                    <StackPanel Spacing="4">
+                      <TextBlock Classes="faint" Text="{Binding Who}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Border>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</UserControl>

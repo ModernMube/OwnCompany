@@ -1,0 +1,74 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:OwnCompany.App.ViewModels"
+             x:Class="OwnCompany.App.Views.RegistryView"
+             x:DataType="vm:RegistryViewModel">
+  <Grid ColumnDefinitions="340,20,*">
+    <DockPanel>
+      <TextBlock DockPanel.Dock="Top" Classes="statement" Text="{Binding Statement}" />
+      <TextBlock DockPanel.Dock="Top" Classes="faint" Text="{Binding Hint}" TextWrapping="Wrap" Margin="0,2,0,12" />
+      <TextBox DockPanel.Dock="Top" CornerRadius="19" Text="{Binding Search}" PlaceholderText="Feladó, tárgy vagy szöveg" Margin="0,0,0,8" />
+      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+        <Button DockPanel.Dock="Right" Content="Frissítés" Command="{Binding CheckMailCommand}" IsVisible="{Binding HasMailbox}" Margin="8,0,0,0" ToolTip.Tip="Most megnézi, jött-e új levél" />
+        <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" HorizontalAlignment="Stretch" />
+      </DockPanel>
+      <TextBlock DockPanel.Dock="Top" Text="{Binding Message}" TextWrapping="Wrap" IsVisible="{Binding Message.Length}" Margin="0,0,0,12" />
+      <ListBox ItemsSource="{Binding Letters}" SelectedItem="{Binding Selected}" Background="Transparent">
+        <ListBox.Styles>
+          <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
+          <Style Selector="ListBoxItem Border.paper">
+            <Setter Property="Background" Value="{DynamicResource Sheet}" /><Setter Property="CornerRadius" Value="20" /><Setter Property="Padding" Value="16,12" />
+            <Setter Property="BorderThickness" Value="2" /><Setter Property="BorderBrush" Value="Transparent" />
+          </Style>
+          <Style Selector="ListBoxItem:pointerover Border.paper"><Setter Property="BorderBrush" Value="{DynamicResource Line}" /></Style>
+          <Style Selector="ListBoxItem:selected Border.paper"><Setter Property="BorderBrush" Value="{DynamicResource Ink}" /></Style>
+          <Style Selector="ListBoxItem"><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="0,0,0,8" /></Style>
+        </ListBox.Styles>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:LetterCard">
+            <Border Classes="paper">
+              <StackPanel Spacing="3">
+                <TextBlock Classes="faint" Text="{Binding Partner}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding Subject}" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                <TextBlock Classes="faint" Text="{Binding Line}" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </DockPanel>
+
+    <Border Grid.Column="2" Classes="sheet" ClipToBounds="True" IsVisible="{Binding !HasOpened}">
+      <StackPanel VerticalAlignment="Center" Spacing="24" Margin="24">
+        <Viewbox Width="200" Height="200"><ContentControl Content="{Binding Keeper}" /></Viewbox>
+        <TextBlock Text="Minden beérkező levél itt kap iktatószámot. Válassz egyet a listából." FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="330" TextAlignment="Center" />
+      </StackPanel>
+    </Border>
+
+    <Border Grid.Column="2" Classes="sheet" IsVisible="{Binding HasOpened}">
+      <Grid RowDefinitions="*,Auto">
+        <ScrollViewer>
+          <StackPanel Margin="32,28" Spacing="16" MaxWidth="720" HorizontalAlignment="Left">
+            <SelectableTextBlock Text="{Binding Opened.Subject}" FontSize="24" FontWeight="Bold" TextWrapping="Wrap" />
+            <StackPanel Spacing="4">
+              <SelectableTextBlock Text="{Binding Opened.From}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Classes="faint" Text="{Binding Opened.Facts}" TextWrapping="Wrap" />
+            </StackPanel>
+            <Border Padding="20,14" CornerRadius="20" Background="{DynamicResource Floor}" IsVisible="{Binding Opened.Summary.Length, FallbackValue=False}">
+              <SelectableTextBlock Text="{Binding Opened.Summary}" TextWrapping="Wrap" FontSize="15" LineHeight="23" />
+            </Border>
+            <SelectableTextBlock Text="{Binding Opened.Text}" TextWrapping="Wrap" FontSize="15" LineHeight="23" />
+          </StackPanel>
+        </ScrollViewer>
+        <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="32,18">
+          <WrapPanel ItemSpacing="8" LineSpacing="8">
+            <TextBlock Text="Besorolás" VerticalAlignment="Center" FontWeight="SemiBold" />
+            <ComboBox ItemsSource="{Binding Sorts}" SelectedItem="{Binding SortedAs}" PlaceholderText="Besorolásra vár" ToolTip.Tip="Ha átírod, a feladó következő levelénél ezt is figyelembe veszi" />
+            <HyperlinkButton NavigateUri="{Binding Opened.Link}" Content="Megnyitom a Gmailben" />
+            <Button Content="Mentés fájlba" Click="_saveFile" />
+          </WrapPanel>
+        </Border>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

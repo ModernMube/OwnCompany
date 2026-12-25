@@ -1,0 +1,114 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:OwnCompany.App.ViewModels"
+             x:Class="OwnCompany.App.Views.SetupView"
+             x:DataType="vm:SetupViewModel">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.step"><Setter Property="FontSize" Value="19" /><Setter Property="FontWeight" Value="Bold" /></Style>
+    <Style Selector="TextBlock.say"><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="FontSize" Value="15" /><Setter Property="LineHeight" Value="23" /></Style>
+    <Style Selector="TextBlock.trouble"><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="SelectableTextBlock.copy"><Setter Property="FontFamily" Value="Menlo, Consolas, monospace" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
+  </UserControl.Styles>
+  <ScrollViewer>
+    <StackPanel MaxWidth="640" Spacing="16" Margin="0,8,0,24">
+      <TextBlock Classes="statement" Text="{Binding Statement}" />
+
+      <Border Classes="sheet" Padding="28,22">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="step" Text="Claude" />
+          <StackPanel Spacing="12" IsVisible="{Binding IsClaudeMissing}">
+            <TextBlock Classes="say" Text="A munkatársaid a Claude Code programon keresztül dolgoznak, az pedig még nincs ezen a gépen. Nyiss egy Terminált, és futtasd ezt:" />
+            <SelectableTextBlock Classes="copy" Text="curl -fsSL https://claude.ai/install.sh | bash" />
+            <TextBlock Classes="say" Text="Amint feltelepült, itt magától továbblépünk." />
+          </StackPanel>
+          <StackPanel Spacing="12" IsVisible="{Binding CanSignIn}">
+            <TextBlock Classes="say" Text="Jelentkezz be azzal a Claude-fiókkal, amelyikhez az előfizetésed tartozik. A munkatársaid ennek a keretéből dolgoznak, API-kulcs és külön számla nincs." />
+            <TextBlock Classes="trouble" Text="{Binding ClaudeError}" IsVisible="{Binding ClaudeError.Length}" />
+            <Button Classes="accent" Content="Bejelentkezem a böngészőben" Command="{Binding SignInCommand}" />
+          </StackPanel>
+          <TextBlock Classes="say" IsVisible="{Binding IsSigningIn}" Text="Megnyílt a böngésző, ott hagyd jóvá a bejelentkezést. Ha nem nyílt meg, futtasd a Terminálban: claude auth login" />
+          <StackPanel Spacing="12" IsVisible="{Binding IsClaudeReady}">
+            <TextBlock Classes="say" Text="{Binding ClaudeLine}" />
+            <Button Content="Bejelentkezem újra" Command="{Binding SignInCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="sheet" Padding="28,22" IsVisible="{Binding IsClaudeReady}">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="step" Text="Telegram" />
+          <StackPanel Spacing="12" IsVisible="{Binding IsBotMissing}">
+            <TextBlock Classes="say" Text="Az asszisztensednek kell egy saját bot, azon keresztül ír neked. Nyisd meg a BotFathert, küldd el neki, hogy /newbot, és adj a botnak nevet. A válaszában lesz egy token, azt másold ide." />
+            <HyperlinkButton NavigateUri="https://t.me/BotFather" Content="BotFather megnyitása" Padding="0" />
+            <TextBox Text="{Binding Token}" PlaceholderText="Bot token" PasswordChar="•" />
+            <TextBlock Classes="trouble" Text="{Binding TelegramError}" IsVisible="{Binding TelegramError.Length}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Classes="accent" Content="Bekötöm a botot" Command="{Binding ConnectBotCommand}" />
+              <Button Content="Mégse" Command="{Binding ChangeBotCommand}" IsVisible="{Binding IsChangingBot}" />
+            </StackPanel>
+          </StackPanel>
+          <StackPanel Spacing="12" IsVisible="{Binding IsPairing}">
+            <TextBlock Classes="say" Text="A bot él, de még nem tudja, ki vagy. Nyisd meg, és nyomd meg a Start gombot. Aki ezzel a kóddal jelentkezik nála, azt tekinti a cég tulajdonosának, ezért ne add tovább." />
+            <HyperlinkButton NavigateUri="{Binding PairLink}" Content="Megnyitom a botot" Padding="0" FontSize="17" FontWeight="SemiBold" />
+            <TextBlock Classes="say" Text="Telefonon is megteheted, ott ezt a kódot küldd el neki:" />
+            <SelectableTextBlock Classes="copy" FontSize="22" Text="{Binding PairCode}" />
+            <TextBlock Classes="trouble" Text="{Binding TelegramError}" IsVisible="{Binding TelegramError.Length}" />
+            <Button Content="Másik botot kötök be" Command="{Binding ChangeBotCommand}" />
+          </StackPanel>
+          <StackPanel Spacing="12" IsVisible="{Binding IsBotReady}">
+            <TextBlock Classes="say" Text="{Binding TelegramLine}" />
+            <TextBlock Classes="trouble" Text="{Binding TelegramError}" IsVisible="{Binding TelegramError.Length}" />
+            <Button Content="Másik botot kötök be" Command="{Binding ChangeBotCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="sheet" Padding="28,22" IsVisible="{Binding HasMail}">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="step" Text="Gmail" />
+          <StackPanel Spacing="12" IsVisible="{Binding IsClientMissing}">
+            <TextBlock Classes="say" Text="Brigi innen kapja a leveleidet. Ez a lépés ráér, később is megtalálod a Beállításokban." />
+            <Expander Header="Beállítom a Gmailt">
+            <StackPanel Spacing="12">
+            <TextBlock Classes="say" Text="A Google saját kulcsot kér a programhoz, ezt a te fiókodban kell létrehozni. Ingyenes, és egyszer kell végigcsinálni." />
+            <StackPanel Spacing="6">
+              <TextBlock Classes="say" Text="1. Hozz létre egy projektet, a neve lehet OwnCompany." />
+              <HyperlinkButton NavigateUri="https://console.cloud.google.com/projectcreate" Content="Új projekt" Padding="0" />
+              <TextBlock Classes="say" Text="2. Kapcsold be benne a Gmail API-t az Enable gombbal." />
+              <HyperlinkButton NavigateUri="https://console.cloud.google.com/apis/library/gmail.googleapis.com" Content="Gmail API" Padding="0" />
+              <TextBlock Classes="say" Text="3. Add meg az alkalmazás nevét és a címedet. Ha a célközönségnél (Audience) van Personal, azt válaszd. Ha nincs, akkor az Externalt, és utána nyomd meg a Publish app gombot, különben hetente újra be kell jelentkezned." />
+              <HyperlinkButton NavigateUri="https://console.cloud.google.com/auth/overview" Content="Az alkalmazás adatai" Padding="0" />
+              <TextBlock Classes="say" Text="4. Hozz létre egy klienst (Create client), a típusa Desktop app legyen, és töltsd le a JSON-fájlját." />
+              <HyperlinkButton NavigateUri="https://console.cloud.google.com/auth/clients" Content="Kliensek" Padding="0" />
+              <TextBlock Classes="say" Text="5. Válaszd ki itt a letöltött fájlt. A tartalma a géped kulcstárába kerül, a fájlt utána törölheted." />
+            </StackPanel>
+            <TextBlock Classes="trouble" Text="{Binding GmailError}" IsVisible="{Binding GmailError.Length}" />
+            <Button Classes="accent" Content="Kiválasztom a fájlt" Click="_pickClient" />
+            </StackPanel>
+            </Expander>
+          </StackPanel>
+          <StackPanel Spacing="12" IsVisible="{Binding CanOpenGmail}">
+            <TextBlock Classes="say" Text="Jelentkezz be a böngészőben, és engedélyezd a levelek olvasását. Ha a Google azt írja, hogy nem ellenőrizte az alkalmazást, az a saját projekted miatt van: Advanced, majd Go to OwnCompany." />
+            <TextBlock Classes="trouble" Text="{Binding GmailError}" IsVisible="{Binding GmailError.Length}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Classes="accent" Content="Bejelentkezem a Google-fiókomba" Click="_signIn" />
+              <Button Content="Másik fájlt választok" Click="_pickClient" />
+            </StackPanel>
+          </StackPanel>
+          <StackPanel Spacing="12" IsVisible="{Binding IsOpeningGmail}">
+            <TextBlock Classes="say" Text="Megnyílt a böngésző, ott hagyd jóvá a hozzáférést." />
+            <HyperlinkButton NavigateUri="{Binding GmailPage}" Content="Nem nyílt meg, megnyitom innen" Padding="0" />
+          </StackPanel>
+          <StackPanel Spacing="12" IsVisible="{Binding IsGmailReady}">
+            <TextBlock Classes="say" Text="{Binding GmailLine}" />
+            <TextBlock Classes="trouble" Text="{Binding GmailError}" IsVisible="{Binding GmailError.Length}" />
+            <Button Content="Leválasztom a postafiókot" Command="{Binding ForgetGmailCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <TextBlock Classes="trouble" Text="{Binding Message}" IsVisible="{Binding Message.Length}" />
+      <Button Classes.accent="{Binding IsBotReady}" Content="{Binding FinishText}" Command="{Binding FinishCommand}" IsVisible="{Binding IsClaudeReady}" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

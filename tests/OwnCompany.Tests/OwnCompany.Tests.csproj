@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Update="fake-claude.py" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="sideways.jpg" CopyToOutputDirectory="PreserveNewest" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../src/OwnCompany.App/OwnCompany.App.csproj" />
+    <ProjectReference Include="../../src/OwnCompany.Relay/OwnCompany.Relay.csproj" />
+    <ProjectReference Include="../../src/OwnCompany.Worker/OwnCompany.Worker.csproj" />
+    <PackageReference Include="Avalonia.Headless" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+</Project>

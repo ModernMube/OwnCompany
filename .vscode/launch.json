@@ -1,0 +1,30 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      // starts the worker too, and the worker runs the relay
+      "name": "App",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/src/OwnCompany.App/bin/Debug/net10.0/OwnCompany.App.dll",
+      "cwd": "${workspaceFolder}/src/OwnCompany.App"
+    },
+    {
+      // for breakpoints in the running worker, pick OwnCompany.Worker from the list
+      "name": "Attach to worker",
+      "type": "coreclr",
+      "request": "attach",
+      "processId": "${command:pickProcess}"
+    },
+    {
+      // for debugging its startup, only works while no other worker is running
+      "name": "Worker only",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/src/OwnCompany.Worker/bin/Debug/net10.0/OwnCompany.Worker.dll",
+      "cwd": "${workspaceFolder}/src/OwnCompany.Worker"
+    }
+  ]
+}

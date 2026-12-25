@@ -1,0 +1,14 @@
+bin/
+obj/
+.vs/
+.idea/
+.DS_Store
+*.user
+*.db
+*.db-shm
+*.db-wal
+logs/
+publish/
+*.local.json
+TestResults/
+Personal_data/

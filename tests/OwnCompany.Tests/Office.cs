@@ -1,0 +1,128 @@
+using System.Net;
+using System.Net.Sockets;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Hosting;
+using OwnCompany.Core;
+using OwnCompany.Relay;
+using OwnCompany.Worker;
+using OwnCompany.Worker.Storage;
+
+namespace OwnCompany.Tests;
+
+/// <summary>A whole little company on temp files: fake Telegram and Claude, real relay and worker.</summary>
+public class Office : IAsyncDisposable
+{
+    public const long Owner = 4242;
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "owncompany-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+    private readonly int _port = _freePort();
+    private readonly string _claude;
+    private WebApplication? _relay;
+    private WebApplication? _worker;
+
+    public FakeTelegram Telegram { get; } = new FakeTelegram();
+    public FakeGmail Gmail { get; } = new FakeGmail();
+    public FakeClaude Claude { get; } = new FakeClaude();
+    public WorkerOptions Options => new WorkerOptions { DataPath = _folder };
+
+    /// <summary>What the fake Claude Code says about its sign-in: pro, free, or none.</summary>
+    public string ClaudePlan { set => File.WriteAllText(_claude + ".plan", value); }
+
+    /// <summary>What the fake says about the plan, in percent. Both windows refill in two hours.</summary>
+    public void UsePlan(int fiveHour, int weekly)
+    {
+        long _resets = DateTimeOffset.UtcNow.AddHours(2).ToUnixTimeSeconds();
+        File.WriteAllText(_claude + ".usage", $$"""{"five_hour":{{fiveHour}},"seven_day":{{weekly}},"five_hour_resets":{{_resets}},"seven_day_resets":{{_resets}}}""");
+    }
+
+    public CompanyClient Client => new CompanyClient(Path.Combine(_folder, CompanyPaths.SocketName));
+    public CompanyDb Db => new CompanyDb(Options);
+    public WorkStore Work => new WorkStore(Db);
+
+    public Office()
+    {
+        _claude = Path.Combine(_folder, "fake-claude");
+        Directory.CreateDirectory(_folder);
+        string _script = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fake-claude.py")).Replace("FAKE_URL", Claude.Url);
+        File.WriteAllText(_claude, _script);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(_claude, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        ClaudePlan = "pro";
+        UsePlan(10, 20);
+        File.WriteAllText(Path.Combine(_folder, "setup.json"), """{"IsDone":true}""");
+    }
+
+    /// <summary>As if the owner had signed in to Gmail earlier.</summary>
+    public void ConnectGmail()
+    {
+        File.WriteAllText(Path.Combine(_folder, "gmail-client.secret"), "1.apps.googleusercontent.com secret");
+        File.WriteAllText(Path.Combine(_folder, "gmail-token.secret"), FakeGmail.RefreshToken);
+        File.WriteAllText(Path.Combine(_folder, "setup.json"), """{"IsDone":true,"MailAddress":"bela@example.com"}""");
+    }
+
+    public void ForgetSetup() => File.Delete(Path.Combine(_folder, "setup.json"));
+
+    public async Task StartRelay()
+    {
+        _relay = RelayApp.Build(new[]
+        {
+            "--Relay:BotToken=1:test", $"--Relay:OwnerChatId={Owner}", $"--Relay:Port={_port}",
+            $"--Relay:DbPath={Path.Combine(_folder, "relay.db")}", $"--Relay:TelegramApiUrl={Telegram.Url}",
+        });
+        await _relay.StartAsync();
+    }
+
+    public async Task StopRelay()
+    {
+        if (_relay != null) await _relay.StopAsync();
+        if (_relay != null) await _relay.DisposeAsync();
+        _relay = null;
+    }
+
+    public async Task StartWorker(params string[] more)
+    {
+        _worker = WorkerApp.Build(new[]
+        {
+            $"--Company:DataPath={_folder}", $"--Company:ClaudePath={_claude}", "--Company:KeychainName=", $"--Company:TelegramApiUrl={Telegram.Url}", $"--Company:GoogleUrl={Gmail.Url}", $"--Company:Relay:LocalPort={_port}", "--Company:Relay:SshHost=",
+        }.Concat(more).ToArray());
+        await _worker.StartAsync();
+    }
+
+    /// <summary>Waits until it goes down by itself.</summary>
+    public Task WorkerStopped() => _worker!.WaitForShutdownAsync().WaitAsync(TimeSpan.FromSeconds(20));
+
+    public async Task StopWorker()
+    {
+        if (_worker != null) await _worker.StopAsync();
+        if (_worker != null) await _worker.DisposeAsync();
+        _worker = null;
+    }
+
+    public static async Task Until(Func<bool> condition, string what)
+    {
+        for (int i = 0; i < 300; i++)
+        {
+            if (condition()) return;
+            await Task.Delay(50);
+        }
+        Assert.Fail("Timed out waiting for: " + what);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopWorker();
+        await StopRelay();
+        await Telegram.DisposeAsync();
+        await Claude.DisposeAsync();
+        await Gmail.DisposeAsync();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
+    }
+
+    private static int _freePort()
+    {
+        using (TcpListener _listener = new TcpListener(IPAddress.Loopback, 0))
+        {
+            _listener.Start();
+            return ((IPEndPoint)_listener.LocalEndpoint).Port;
+        }
+    }
+}

@@ -1,0 +1,120 @@
+using System.Globalization;
+using Avalonia.Data.Converters;
+using Avalonia.Media;
+using OwnCompany.Core;
+
+namespace OwnCompany.App.ViewModels;
+
+/// <summary>Names, colors and dates as the owner sees them.</summary>
+public static class Words
+{
+    public const string DateFormat = "yyyy.MM.dd. HH:mm";
+    public static readonly IValueConverter DesksWidth = new FuncValueConverter<int, double>(n => n * 158);
+    private static readonly CultureInfo _hungarian = CultureInfo.GetCultureInfo("hu-HU");
+
+    private static readonly Dictionary<string, string> _names = new Dictionary<string, string>
+    {
+        [Staff.Szintia] = "Szintia",
+        [Staff.Adam] = "Ádám",
+        [Staff.Brigi] = "Brigi",
+        [Staff.Veronika] = "Veronika",
+        [Staff.Balint] = "Bálint",
+        [Staff.Zsuzsa] = "Zsuzsa",
+        [Staff.Lajos] = "Lajos",
+        [Staff.Owner] = "Te"
+    };
+
+    public static string Name(string? id) => _names.GetValueOrDefault(id ?? "", "Nincs felelőse");
+
+    /// <summary>The worker knows the names the owner gave, the ones above only count until it answers.</summary>
+    public static void Rename(string id, string name) => _names[id] = name;
+
+    public static string Model(string id) => id switch
+    {
+        "claude-opus-5-6" => "Opus 5.6, a legokosabb",
+        "claude-sonnet-5-6" => "Sonnet 5.6, takarékosabb",
+        "claude-haiku-5-5" => "Haiku 5.5, a leggyorsabb",
+        _ => id
+    };
+
+    public static string Effort(string id) => id switch
+    {
+        "low" => "Alacsony (low)",
+        "medium" => "Közepes (medium)",
+        "high" => "Magas (high)",
+        "xhigh" => "Nagyon magas (xhigh)",
+        "max" => "Maximális (max)",
+        _ => id
+    };
+
+    /// <summary>Everybody has a color, and it means the same person everywhere in the app.</summary>
+    public static Color Color(string? id) => Avalonia.Media.Color.Parse(id switch
+    {
+        Staff.Szintia => "#C2477F",
+        Staff.Adam => "#2F6F5E",
+        Staff.Brigi => "#B4631B",
+        Staff.Veronika => "#7A4FC0",
+        Staff.Balint => "#2468B0",
+        Staff.Zsuzsa => "#8A7414",
+        Staff.Lajos => "#A8392F",
+        _ => "#6B7773"
+    });
+
+    public static string Kind(OfficeItemKind? kind) => kind switch
+    {
+        OfficeItemKind.Result => "Eredmény",
+        OfficeItemKind.ApprovalRequest => "Jóváhagyásra vár",
+        OfficeItemKind.Question => "Kérdés",
+        _ => "Értesítés"
+    };
+
+    public static string Letter(LetterKind? kind) => kind switch
+    {
+        LetterKind.Reply => "Válaszolni kell",
+        LetterKind.Task => "Teendő",
+        LetterKind.Invoice => "Számla",
+        LetterKind.Info => "Tájékoztató",
+        LetterKind.Ad => "Hirdetés",
+        _ => "Besorolásra vár"
+    };
+
+    public static string Status(WorkStatus status) => status switch
+    {
+        WorkStatus.New => "Sorban áll",
+        WorkStatus.Scheduled => "Időzítve",
+        WorkStatus.Assigned => "Kiosztva",
+        WorkStatus.InProgress => "Folyamatban",
+        WorkStatus.InOffice => "Az Irodában",
+        WorkStatus.Closed => "Lezárva",
+        _ => "Elvetve"
+    };
+
+    public static string Source(string type) => type switch
+    {
+        "telegram" => "Telegram",
+        "schedule" => "Ütemező",
+        "office" => "Iroda",
+        "gmail" => "Gmail",
+        "reminder" => "Emlékeztető",
+        _ => "Munkatárs"
+    };
+
+    public static string Repeat(string? schedule) => schedule switch
+    {
+        "daily" => "naponta",
+        "weekdays" => "hétköznaponként",
+        "weekly" => "hetente",
+        "monthly" => "havonta",
+        _ => ""
+    };
+
+    public static string When(DateTime utc)
+    {
+        DateTime _local = utc.ToLocalTime();
+        int _days = (_local.Date - DateTime.Today).Days;
+        if (_days == 0) return "ma " + _local.ToString("HH:mm");
+        if (_days == -1) return "tegnap " + _local.ToString("HH:mm");
+        if (_days == 1) return "holnap " + _local.ToString("HH:mm");
+        return _local.ToString(_local.Year == DateTime.Today.Year ? "MMM d. HH:mm" : "yyyy. MMM d. HH:mm", _hungarian);
+    }
+}

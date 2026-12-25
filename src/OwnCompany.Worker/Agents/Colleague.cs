@@ -1,0 +1,21 @@
+using OwnCompany.Core;
+
+namespace OwnCompany.Worker.Agents;
+
+/// <summary>Anybody who gets subtasks from Ádám and hands back a text.</summary>
+public class Colleague : Desk
+{
+    private readonly StaffMember _who;
+
+    public Colleague(StaffMember who, DeskTools tools) : base(who.Id, tools) { _who = who; }
+
+    protected override async Task Handle(WorkItem item, CancellationToken token)
+    {
+        string _request = $"[now {Tools.Time.Show(DateTime.UtcNow)}, due {Tools.Time.Show(item.DueAt)}]\nTask #{item.Id}: {item.Title}\n\n{item.Details}{Tools.Registry.Quote(item.RegistryNo)}";
+        string _result = await Tools.Runner.Run(_who.Id, item.Id, new List<Storage.ChatLine>(), _request, new AgentTool[0], item.IsCareful, token);
+        if (Tools.Work.FinishSubtask(item, _result)) Tools.Audit.Write(_who.Id, "finished", item.Id, "");
+    }
+
+    protected override void GiveUp(WorkItem item, string reason)
+        => Tools.Work.FailSubtask(item, reason, string.Format(Texts.ColleagueFailed, Tools.Staff.NameOf(_who.Id), reason));
+}

@@ -1,0 +1,189 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using OwnCompany.Core;
+using OwnCompany.Worker.Claude;
+using OwnCompany.Worker.Storage;
+
+namespace OwnCompany.Worker.Agents;
+
+/// <summary>The agent couldn't do this one, and trying again right away won't change much.</summary>
+public class AgentFailedException : Exception
+{
+    public AgentFailedException(string message) : base(message) { }
+}
+
+/// <summary>Nobody can work right now: limit reached or signed out. The message goes to the owner, once per key.</summary>
+public class WorkPausedException : Exception
+{
+    public string Key { get; }
+
+    public WorkPausedException(string key, string message) : base(message) { Key = key; }
+}
+
+/// <summary>Runs an agent in Claude Code: hands over the prompt and the tools, and waits for the final answer.</summary>
+public class AgentRunner
+{
+    private readonly ClaudeCode _claude;
+    private readonly ToolServer _tools;
+    private readonly WorkerOptions _options;
+    private readonly TokenMeter _meter;
+    private readonly PlanQuota _quota;
+    private readonly OwnerTime _time;
+    private readonly StaffFiles _staff;
+    private DateTime _limitedUntil;
+
+    private const int _longestLine = 500;
+    private const string _sparing = """
+
+
+        Every token comes out of the owner's own Claude plan, so be sparing: take as few steps as the task allows, don't repeat
+        what is already written down, and give one version, not several.
+        """;
+
+    public AgentRunner(ClaudeCode claude, ToolServer tools, WorkerOptions options, TokenMeter meter, PlanQuota quota, OwnerTime time, StaffFiles staff)
+    {
+        _claude = claude;
+        _tools = tools;
+        _options = options;
+        _meter = meter;
+        _quota = quota;
+        _time = time;
+        _staff = staff;
+    }
+
+    /// <summary>Runs one task to the end. Nothing is kept between runs, the history goes in as text.</summary>
+    public async Task<string> Run(string agent, long workItemId, List<ChatLine> history, string request, AgentTool[] tools, bool isCareful, CancellationToken token)
+    {
+        if (_meter.IsUsedUp) throw new WorkPausedException($"budget:{_meter.Today}", Texts.BudgetUsedUp);
+        if (DateTime.UtcNow < _limitedUntil) throw _limited();
+        if ((await _claude.Status(false)).State != ClaudeState.Ready) throw _signedOut();
+
+        string _run = _tools.Open(agent, workItemId, tools);
+        try
+        {
+            using (Process _process = _claude.Start(_arguments(agent, _run, tools, isCareful)))
+            using (token.Register(() => { if (!_process.HasExited) _process.Kill(true); }))
+            {
+                Task<string> _errors = _process.StandardError.ReadToEndAsync(CancellationToken.None);
+                await _process.StandardInput.WriteAsync(_withHistory(history, request));
+                _process.StandardInput.Close();
+                string _answer = await _read(agent, _process, _errors);
+                token.ThrowIfCancellationRequested();
+                return _answer;
+            }
+        }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(token);
+        }
+        finally
+        {
+            _tools.Close(_run);
+        }
+    }
+
+    private async Task<string> _read(string agent, Process process, Task<string> errors)
+    {
+        JsonNode? _result = null;
+        string? _error = null;
+        while (await process.StandardOutput.ReadLineAsync() is { } _line)
+        {
+            if (!_line.StartsWith('{')) continue;
+            JsonNode _event = JsonNode.Parse(_line)!;
+            switch (_event["type"]?.ToString())
+            {
+                case "assistant":
+                    _error = _event["error"]?.ToString() ?? _error;
+                    break;
+                case "rate_limit_event":
+                    _checkLimit(_event["rate_limit_info"]!, process);
+                    break;
+                case "result":
+                    _result = _event;
+                    break;
+            }
+        }
+        if (_result == null)
+        {
+            if (DateTime.UtcNow < _limitedUntil) throw _limited();
+            throw new InvalidOperationException("Claude Code stopped without an answer: " + (await errors).Trim());
+        }
+
+        JsonNode? _usage = _result["usage"];
+        _meter.Add(agent, _number(_usage, "input_tokens") + _number(_usage, "cache_creation_input_tokens") + _number(_usage, "output_tokens"));
+
+        string _text = _result["result"]?.ToString().Trim() ?? "";
+        if (_result["is_error"]?.GetValue<bool>() == true)
+        {
+            if (DateTime.UtcNow < _limitedUntil) throw _limited();
+            if (_error is "authentication_failed" or "billing_error" or "oauth_org_not_allowed") throw _signedOut();
+            if (_error == "rate_limit")
+            {
+                _limitedUntil = DateTime.UtcNow.AddMinutes(15);
+                throw _limited();
+            }
+            if (_error is "overloaded" or "server_error" or "unknown") throw new InvalidOperationException(_text);
+            throw new AgentFailedException(_text != "" ? _text : _result["subtype"]?.ToString() ?? "unknown error");
+        }
+        string? _reason = _result["stop_reason"]?.ToString();
+        if (_reason != "end_turn") throw new AgentFailedException($"stopped with '{_reason}'");
+        return _text != "" ? _text : throw new AgentFailedException("empty answer");
+    }
+
+    /// <summary>Past the plan's limit Claude can go on for extra money if the account allows it. We don't, the run is stopped there.</summary>
+    private void _checkLimit(JsonNode info, Process process)
+    {
+        _quota.Note(info);
+        bool _isExtra = info["isUsingOverage"]?.GetValue<bool>() == true;
+        if (!_isExtra && info["status"]?.ToString() != "rejected") return;
+        _limitedUntil = info["resetsAt"] is { } _at ? DateTimeOffset.FromUnixTimeSeconds(_at.GetValue<long>()).UtcDateTime : DateTime.UtcNow.AddMinutes(15);
+        if (_isExtra) process.Kill(true);
+    }
+
+    private WorkPausedException _limited()
+        => new WorkPausedException($"limit:{_limitedUntil:yyyyMMddHH}", string.Format(Texts.LimitReached, _time.ToLocal(_limitedUntil).ToString("MM.dd. HH:mm")));
+
+    private WorkPausedException _signedOut() => new WorkPausedException($"signin:{_meter.Today}", Texts.SignInNeeded);
+
+    private string[] _arguments(string agent, string run, AgentTool[] tools, bool isCareful)
+    {
+        List<string> _args = new List<string>
+        {
+            "-p", "--output-format", "stream-json", "--verbose", "--model", _staff.ModelOf(agent), "--effort", _staff.EffortOf(agent, isCareful),
+            "--max-turns", _options.MaxSteps.ToString(), "--system-prompt", _staff.PromptOf(agent) + _sparing, "--tools", "", "--setting-sources", "",
+            "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--permission-mode", "dontAsk",
+        };
+        if (tools.Length == 0) return _args.ToArray();
+
+        string _runtime = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "..", "..", ".."));
+        string _bridge = Path.Combine(AppContext.BaseDirectory, "OwnCompany.Worker" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+        _args.Add("--mcp-config");
+        _args.Add(JsonSerializer.Serialize(new
+        {
+            mcpServers = new Dictionary<string, object>
+            {
+                [ToolServer.Name] = new
+                {
+                    command = _bridge,
+                    args = new[] { "tools", Path.Combine(_options.DataFolder, CompanyPaths.SocketName), run },
+                    env = new { DOTNET_ROOT = _runtime },
+                }
+            }
+        }));
+        _args.Add("--allowedTools");
+        _args.Add(string.Join(",", tools.Select(t => $"mcp__{ToolServer.Name}__{t.Name}")));
+        return _args.ToArray();
+    }
+
+    private static string _withHistory(List<ChatLine> history, string request)
+    {
+        if (history.Count == 0) return request;
+        StringBuilder _text = new StringBuilder("Your conversation with the owner so far, oldest first:\n");
+        foreach (ChatLine _line in history) _text.AppendLine($"{(_line.FromOwner ? "Owner" : "You")}: {(_line.Text.Length > _longestLine ? _line.Text[.._longestLine] + "..." : _line.Text)}");
+        return _text.AppendLine("\nThe request to deal with now:").Append(request).ToString();
+    }
+
+    private static long _number(JsonNode? usage, string name) => usage?[name]?.GetValue<long>() ?? 0;
+}

@@ -1,0 +1,80 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:OwnCompany.App.ViewModels"
+        x:Class="OwnCompany.App.Views.AgentWindow"
+        x:DataType="vm:AgentViewModel"
+        Title="{Binding Name}" Width="700" Height="800" MinWidth="560" MinHeight="480"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Icon="/Assets/desk.png"
+        Background="{DynamicResource Floor}" Foreground="{DynamicResource Ink}">
+  <Window.Styles>
+    <Style Selector="TextBlock.number"><Setter Property="FontSize" Value="20" /><Setter Property="FontWeight" Value="Bold" /></Style>
+    <Style Selector="TextBlock.label"><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="ComboBox"><Setter Property="HorizontalAlignment" Value="Stretch" /></Style>
+  </Window.Styles>
+  <Grid RowDefinitions="*,Auto">
+    <ScrollViewer>
+      <StackPanel Margin="24" Spacing="14">
+        <Border Classes="sheet" Padding="24">
+          <Grid ColumnDefinitions="Auto,*">
+            <StackPanel Spacing="10" Width="150">
+              <Viewbox Width="132" Height="132"><ContentControl Content="{Binding Look}" /></Viewbox>
+              <Button Content="Fotó cseréje" Click="_pickPhoto" IsEnabled="{Binding IsLoaded}" HorizontalAlignment="Center" />
+              <Button Content="Az eredeti kép" Command="{Binding DropPhotoCommand}" IsVisible="{Binding HasOwnFace}" HorizontalAlignment="Center" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Margin="24,0,0,0" Spacing="14">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="faint" Text="Név" />
+                <TextBox x:Name="NameBox" Text="{Binding Name}" MaxLength="24" FontSize="20" FontWeight="Bold" IsEnabled="{Binding IsLoaded}" />
+              </StackPanel>
+              <TextBlock TextWrapping="Wrap"><Run Text="Munkaköre: " /><Run Text="{Binding Role, Mode=OneWay}" FontWeight="SemiBold" /></TextBlock>
+              <TextBlock Text="{Binding State}" TextWrapping="Wrap" />
+              <WrapPanel ItemSpacing="26" LineSpacing="10" IsVisible="{Binding !IsAway}">
+                <StackPanel><TextBlock Classes="number" Text="{Binding Queued}" /><TextBlock Classes="faint" Text="feladat sorban" /></StackPanel>
+                <StackPanel><TextBlock Classes="number" Text="{Binding Finished}" /><TextBlock Classes="faint" Text="lezárt feladat" /></StackPanel>
+                <StackPanel><TextBlock Classes="number" Text="{Binding Today}" /><TextBlock Classes="faint" Text="token ma" /></StackPanel>
+                <StackPanel><TextBlock Classes="number" Text="{Binding Week}" /><TextBlock Classes="faint" Text="token 7 nap alatt" /></StackPanel>
+              </WrapPanel>
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <Border Classes="sheet" Padding="24">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,16,*">
+              <StackPanel Spacing="6"><TextBlock Classes="label" Text="Modell" /><ComboBox x:Name="ModelBox" ItemsSource="{Binding Models}" SelectedItem="{Binding Model}" /></StackPanel>
+              <StackPanel Grid.Column="2" Spacing="6"><TextBlock Classes="label" Text="Effort" /><ComboBox x:Name="EffortBox" ItemsSource="{Binding Efforts}" SelectedItem="{Binding Effort}" /></StackPanel>
+            </Grid>
+            <TextBlock Classes="faint" TextWrapping="Wrap" Text="{Binding EffortHint}" />
+          </StackPanel>
+        </Border>
+
+        <Border Classes="sheet" Padding="24">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="label" Text="Prompt" />
+            <TextBox x:Name="PromptBox" Text="{Binding Prompt}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="130" MaxHeight="320" IsEnabled="{Binding IsLoaded}" />
+            <Button Content="Visszaállítom az eredetit" Command="{Binding ResetPromptCommand}" IsVisible="{Binding HasOwnPrompt}" />
+            <Expander Header="A cég szabályai, ezek nem módosíthatók" HorizontalAlignment="Stretch" IsVisible="{Binding Rules.Length}">
+              <StackPanel Spacing="10">
+                <TextBlock Classes="faint" TextWrapping="Wrap" Text="Ezt is megkapja a prompt után. A program erre épül, ezért csak olvasható." />
+                <SelectableTextBlock Text="{Binding Rules}" TextWrapping="Wrap" FontSize="13" LineHeight="20" />
+              </StackPanel>
+            </Expander>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+
+    <Border Grid.Row="1" Background="{DynamicResource Sheet}" Padding="24,16">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" Margin="16,0,0,0" VerticalAlignment="Center">
+          <Button Content="Mégse" Click="_close" IsCancel="True" />
+          <Button Classes="accent" Content="Mentés" Command="{Binding SaveCommand}" />
+        </StackPanel>
+        <Panel VerticalAlignment="Center">
+          <TextBlock Classes="faint" TextWrapping="Wrap" Text="A változás a következő feladatától érvényes." IsVisible="{Binding !Message.Length}" />
+          <TextBlock TextWrapping="Wrap" Text="{Binding Message}" IsVisible="{Binding Message.Length}" />
+        </Panel>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

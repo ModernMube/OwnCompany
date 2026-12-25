@@ -1,0 +1,162 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:OwnCompany.App.ViewModels"
+             x:Class="OwnCompany.App.App"
+             Name="OwnCompany"
+             RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="Floor" Color="#EDF1F0" />
+          <SolidColorBrush x:Key="Sheet" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="Ink" Color="#17211E" />
+          <SolidColorBrush x:Key="Faint" Color="#5A6964" />
+          <SolidColorBrush x:Key="Line" Color="#D5DEDB" />
+          <SolidColorBrush x:Key="Lane" Color="#E2E9E6" />
+          <SolidColorBrush x:Key="Inverse" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="ButtonBackground" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#E2E9E6" />
+          <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#D5DEDB" />
+          <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="#E2E9E6" />
+          <SolidColorBrush x:Key="ButtonBorderBrush" Color="#D5DEDB" />
+          <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#BAC7C2" />
+          <SolidColorBrush x:Key="TextControlBackground" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="TextControlBorderBrush" Color="#B3C0BB" />
+          <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#5A6964" />
+          <SolidColorBrush x:Key="ComboBoxBackground" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#B3C0BB" />
+          <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#5A6964" />
+          <SolidColorBrush x:Key="CalendarDatePickerBackground" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="CalendarDatePickerBackgroundPointerOver" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="CalendarDatePickerBorderBrush" Color="#B3C0BB" />
+          <SolidColorBrush x:Key="CalendarDatePickerBorderBrushPointerOver" Color="#5A6964" />
+          <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="ToggleButtonBackground" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#E2E9E6" />
+          <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="#B3C0BB" />
+          <SolidColorBrush x:Key="ToggleButtonBorderBrushPointerOver" Color="#5A6964" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="Floor" Color="#141A18" />
+          <SolidColorBrush x:Key="Sheet" Color="#1F2826" />
+          <SolidColorBrush x:Key="Ink" Color="#EAF1EE" />
+          <SolidColorBrush x:Key="Faint" Color="#9DAEA8" />
+          <SolidColorBrush x:Key="Line" Color="#34413D" />
+          <SolidColorBrush x:Key="Lane" Color="#1A2120" />
+          <SolidColorBrush x:Key="Inverse" Color="#17211E" />
+          <SolidColorBrush x:Key="ButtonBackground" Color="#1F2826" />
+          <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#2B3734" />
+          <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#34413D" />
+          <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="#1A2120" />
+          <SolidColorBrush x:Key="ButtonBorderBrush" Color="#34413D" />
+          <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#4A5B56" />
+          <SolidColorBrush x:Key="TextControlBackground" Color="#1F2826" />
+          <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#1F2826" />
+          <SolidColorBrush x:Key="TextControlBorderBrush" Color="#4A5B56" />
+          <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#9DAEA8" />
+          <SolidColorBrush x:Key="ComboBoxBackground" Color="#1F2826" />
+          <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#1F2826" />
+          <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#4A5B56" />
+          <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#9DAEA8" />
+          <SolidColorBrush x:Key="CalendarDatePickerBackground" Color="#1F2826" />
+          <SolidColorBrush x:Key="CalendarDatePickerBackgroundPointerOver" Color="#1F2826" />
+          <SolidColorBrush x:Key="CalendarDatePickerBorderBrush" Color="#4A5B56" />
+          <SolidColorBrush x:Key="CalendarDatePickerBorderBrushPointerOver" Color="#9DAEA8" />
+          <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#1F2826" />
+          <SolidColorBrush x:Key="ToggleButtonBackground" Color="#1F2826" />
+          <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#2B3734" />
+          <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="#4A5B56" />
+          <SolidColorBrush x:Key="ToggleButtonBorderBrushPointerOver" Color="#9DAEA8" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+      <CornerRadius x:Key="OverlayCornerRadius">18</CornerRadius>
+      <Thickness x:Key="ButtonPadding">18,9</Thickness>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.DataTemplates>
+    <DataTemplate x:DataType="vm:Person">
+      <Border Width="34" Height="34" CornerRadius="17" ClipToBounds="True" Background="{DynamicResource Sheet}">
+        <Panel Background="{Binding Tint}">
+          <TextBlock Text="{Binding Initial}" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          <Image Source="{Binding Face}" Stretch="UniformToFill" Margin="{Binding FaceMargin}" RenderOptions.BitmapInterpolationMode="HighQuality" />
+        </Panel>
+      </Border>
+    </DataTemplate>
+  </Application.DataTemplates>
+
+  <Application.Styles>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Light" Accent="#2F6F5E" />
+        <ColorPaletteResources x:Key="Dark" Accent="#367C68" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <Style Selector="TextBlock.faint"><Setter Property="Foreground" Value="{DynamicResource Faint}" /><Setter Property="FontSize" Value="12" /></Style>
+    <Style Selector="TextBlock.statement">
+      <Setter Property="FontSize" Value="34" /><Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="LineHeight" Value="46" /><Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="Border.sheet">
+      <Setter Property="Background" Value="{DynamicResource Sheet}" /><Setter Property="CornerRadius" Value="24" />
+    </Style>
+    <Style Selector="Button, ToggleButton"><Setter Property="CornerRadius" Value="19" /><Setter Property="BorderThickness" Value="1" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="ComboBox"><Setter Property="CornerRadius" Value="19" /><Setter Property="MinHeight" Value="38" /><Setter Property="Padding" Value="16,0,0,0" /></Style>
+    <Style Selector="Expander"><Setter Property="CornerRadius" Value="16" /></Style>
+    <Style Selector="CalendarDatePicker"><Setter Property="CornerRadius" Value="19" /><Setter Property="MinWidth" Value="154" /><Setter Property="Padding" Value="14,0,4,0" /><Setter Property="MinHeight" Value="38" /></Style>
+    <Style Selector="TextBox"><Setter Property="CornerRadius" Value="16" /><Setter Property="MinHeight" Value="38" /><Setter Property="Padding" Value="14,9" /></Style>
+    <Style Selector="ListBoxItem"><Setter Property="CornerRadius" Value="20" /></Style>
+
+    <Style Selector="ProgressBar.quota"><Setter Property="Width" Value="72" /><Setter Property="MinWidth" Value="72" /><Setter Property="Height" Value="4" /><Setter Property="MinHeight" Value="4" /><Setter Property="CornerRadius" Value="2" /></Style>
+    <Style Selector="Border.rooms">
+      <Setter Property="Background" Value="{DynamicResource Sheet}" /><Setter Property="CornerRadius" Value="23" /><Setter Property="Padding" Value="4" />
+    </Style>
+    <Style Selector="RadioButton.room">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent" Padding="20,9" CornerRadius="19" Name="Pill">
+            <ContentPresenter Content="{TemplateBinding Content}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Faint}" Name="Word" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.room:pointerover /template/ ContentPresenter#Word"><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
+    <Style Selector="RadioButton.room:focus-visible /template/ Border#Pill"><Setter Property="Background" Value="{DynamicResource Line}" /></Style>
+    <Style Selector="RadioButton.room:checked /template/ Border#Pill"><Setter Property="Background" Value="{DynamicResource Ink}" /></Style>
+    <Style Selector="RadioButton.room:checked /template/ ContentPresenter#Word"><Setter Property="Foreground" Value="{DynamicResource Inverse}" /></Style>
+
+    <Style Selector="Button.card">
+      <Setter Property="Background" Value="{DynamicResource Sheet}" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="2" />
+      <Setter Property="CornerRadius" Value="20" /><Setter Property="Padding" Value="14,12" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="FontWeight" Value="Normal" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="Card" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}" ClipToBounds="True">
+            <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.card:pointerover /template/ Border#Card, Button.card:focus-visible /template/ Border#Card"><Setter Property="BorderBrush" Value="{DynamicResource Faint}" /></Style>
+  </Application.Styles>
+
+  <TrayIcon.Icons>
+    <TrayIcons>
+      <TrayIcon Icon="/Assets/desk.png" MacOSProperties.IsTemplateIcon="True" ToolTipText="OwnCompany" Clicked="_open">
+        <TrayIcon.Menu>
+          <NativeMenu>
+            <NativeMenuItem Header="Iroda megnyitása" Click="_open" />
+            <NativeMenuItemSeparator />
+            <NativeMenuItem Header="Ablak bezárása, a cég dolgozik tovább" Click="_quit" />
+            <NativeMenuItem Header="A cég leállítása és kilépés" Click="_stopAll" />
+          </NativeMenu>
+        </TrayIcon.Menu>
+      </TrayIcon>
+    </TrayIcons>
+  </TrayIcon.Icons>
+</Application>

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../OwnCompany.Core/OwnCompany.Core.csproj" />
+    <PackageReference Include="Telegram.Bot" />
+  </ItemGroup>
+</Project>

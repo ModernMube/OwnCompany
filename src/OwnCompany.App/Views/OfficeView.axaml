@@ -1,0 +1,105 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:OwnCompany.App.ViewModels"
+             x:Class="OwnCompany.App.Views.OfficeView"
+             x:DataType="vm:OfficeViewModel">
+  <Grid ColumnDefinitions="340,20,*">
+    <DockPanel>
+      <TextBlock DockPanel.Dock="Top" Classes="statement" Text="{Binding Statement}" Margin="0,0,0,18" />
+      <ListBox ItemsSource="{Binding Waiting}" SelectedItem="{Binding Selected}" Background="Transparent">
+        <ListBox.Styles>
+          <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
+          <Style Selector="ListBoxItem Border.paper">
+            <Setter Property="Background" Value="{DynamicResource Sheet}" /><Setter Property="CornerRadius" Value="20" /><Setter Property="Padding" Value="14,13" />
+            <Setter Property="BorderThickness" Value="2" /><Setter Property="BorderBrush" Value="Transparent" />
+          </Style>
+          <Style Selector="ListBoxItem:pointerover Border.paper"><Setter Property="BorderBrush" Value="{DynamicResource Line}" /></Style>
+          <Style Selector="ListBoxItem:selected Border.paper"><Setter Property="BorderBrush" Value="{DynamicResource Ink}" /></Style>
+          <Style Selector="ListBoxItem"><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="0,0,0,8" /></Style>
+        </ListBox.Styles>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:WorkCard">
+            <Border Classes="paper">
+              <Grid ColumnDefinitions="Auto,*">
+                <ContentControl Content="{Binding Person}" VerticalAlignment="Top" />
+                <StackPanel Grid.Column="1" Margin="12,0,0,0" Spacing="3">
+                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="faint" TextWrapping="Wrap"><Run Text="{Binding Kind, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding FromWhom, Mode=OneWay}" /></TextBlock>
+                </StackPanel>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </DockPanel>
+
+    <Border Grid.Column="2" Classes="sheet" ClipToBounds="True" IsVisible="{Binding IsEmpty}">
+      <StackPanel VerticalAlignment="Center" Spacing="24" Margin="24">
+        <Viewbox Width="200" Height="200"><ContentControl Content="{Binding Hostess}" /></Viewbox>
+        <TextBlock Text="Ami elkészül, vagy amihez a döntésed kell, azt ide teszik le neked." FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="330" TextAlignment="Center" />
+      </StackPanel>
+    </Border>
+
+    <Border Grid.Column="2" Classes="sheet" IsVisible="{Binding HasSelected}">
+      <Grid RowDefinitions="*,Auto">
+        <ScrollViewer>
+          <StackPanel Margin="32,28" Spacing="20" MaxWidth="720" HorizontalAlignment="Left">
+            <StackPanel Spacing="6">
+              <SelectableTextBlock Text="{Binding Selected.Title}" FontSize="24" FontWeight="Bold" TextWrapping="Wrap" />
+              <TextBlock Classes="faint"><Run Text="{Binding Selected.Kind, Mode=OneWay}" /><Run Text=" " /><Run Text="{Binding Selected.Number, Mode=OneWay}" /></TextBlock>
+            </StackPanel>
+            <Expander Header="Az eredeti feladat" IsVisible="{Binding Task.Length}">
+              <SelectableTextBlock Text="{Binding Task}" TextWrapping="Wrap" />
+            </Expander>
+            <Border Padding="24,20" CornerRadius="20" BorderThickness="1" BorderBrush="{DynamicResource Line}" IsVisible="{Binding HasLetter}">
+              <StackPanel Spacing="10">
+                <SelectableTextBlock Text="{Binding Letter.From}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Classes="faint" Text="{Binding Letter.Facts}" TextWrapping="Wrap" />
+                <ScrollViewer MaxHeight="320"><SelectableTextBlock Text="{Binding Letter.Text}" TextWrapping="Wrap" FontSize="15" LineHeight="23" /></ScrollViewer>
+                <HyperlinkButton NavigateUri="{Binding Letter.Link}" Content="Megnyitom a Gmailben" Padding="0" />
+              </StackPanel>
+            </Border>
+            <ItemsControl ItemsSource="{Binding Notes}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:NoteLine">
+                  <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,16">
+                    <ContentControl Content="{Binding Person}" VerticalAlignment="Top" />
+                    <Border Grid.Column="1" Margin="12,0,0,0" Padding="20,16" CornerRadius="6,20,20,20" Background="{DynamicResource Floor}">
+                      <StackPanel Spacing="6">
+                        <TextBlock Text="{Binding Who}" Classes="faint" FontWeight="SemiBold" />
+                        <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="15" LineHeight="23" />
+                      </StackPanel>
+                    </Border>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+
+        <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="32,18">
+          <StackPanel Spacing="10">
+            <TextBox Text="{Binding Answer}" PlaceholderText="{Binding AnswerHint}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="62" MaxHeight="180" />
+            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" IsVisible="{Binding Message.Length}" />
+            <WrapPanel ItemSpacing="8" LineSpacing="8">
+              <Button Classes.accent="{Binding IsResult}" Content="{Binding AcceptText}" Command="{Binding AcceptCommand}" />
+              <Button Classes="accent" Content="Vázlatot kérek" Command="{Binding AskDraftCommand}" IsVisible="{Binding IsFreshLetter}" />
+              <Button Classes.accent="{Binding IsPlain}" Content="{Binding AnswerText}" Command="{Binding SendAnswerCommand}" IsVisible="{Binding !IsFreshLetter}" />
+              <Button Content="Mentés fájlba" Click="_saveFile" />
+              <Button Content="Elvetem">
+                <Button.Flyout>
+                  <Flyout>
+                    <StackPanel Spacing="10" MaxWidth="260">
+                      <TextBlock TextWrapping="Wrap" Text="A feladat a részfeladataival együtt az elvetettek közé kerül." />
+                      <Button Content="Igen, elvetem" Command="{Binding RejectCommand}" />
+                    </StackPanel>
+                  </Flyout>
+                </Button.Flyout>
+              </Button>
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>
