@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using OwnCompany.Core;
 using OwnCompany.Relay;
@@ -77,6 +78,7 @@ public class Office : IAsyncDisposable
         _relay = null;
     }
 
+    /// <summary>With a relay up it also waits for the two to find each other, else the first message gets the "parked" answer.</summary>
     public async Task StartWorker(params string[] more)
     {
         _worker = WorkerApp.Build(new[]
@@ -84,6 +86,7 @@ public class Office : IAsyncDisposable
             $"--Company:DataPath={_folder}", $"--Company:ClaudePath={_claude}", "--Company:KeychainName=", $"--Company:TelegramApiUrl={Telegram.Url}", $"--Company:GoogleUrl={Gmail.Url}", $"--Company:Relay:LocalPort={_port}", "--Company:Relay:SshHost=", "--Company:SentCheckSeconds=0.05", "--Company:MemorySeconds=0.3",
         }.Concat(more).ToArray());
         await _worker.StartAsync();
+        if (_relay != null) await Until(() => _relay.Services.GetRequiredService<MainMachine>().IsOnline, "worker at the relay");
     }
 
     /// <summary>Waits until it goes down by itself.</summary>
