@@ -1,6 +1,8 @@
+using Microsoft.AspNetCore.Http.Features;
 using OwnCompany.Core;
 using OwnCompany.Worker.Agents;
 using OwnCompany.Worker.Claude;
+using OwnCompany.Worker.Files;
 using OwnCompany.Worker.Mail;
 using OwnCompany.Worker.Storage;
 
@@ -12,8 +14,9 @@ public static class CompanyApi
     public static void Map(WebApplication app)
     {
         app.MapGet("/work", (bool finished, WorkStore work) => finished ? work.Open().Concat(work.Finished(300)).ToList() : work.Open());
-        app.MapGet("/work/{id}", (long id, WorkStore work, Registry registry) => work.Get(id) is { } _item
-            ? Results.Ok(new WorkDetails(_item, work.Notes(id), work.Subtasks(id), _item.RegistryNo == null ? null : registry.Letter(_item.RegistryNo)))
+        app.MapGet("/work/{id}", (long id, WorkStore work, Registry registry, LetterDesk letters) => work.Get(id) is { } _item
+            ? Results.Ok(new WorkDetails(_item, work.Notes(id), work.Subtasks(id), _item.RegistryNo == null ? null : registry.Read(_item.RegistryNo),
+                _item.OfficeKind == OfficeItemKind.ApprovalRequest ? letters.Get(id) : null))
             : Results.NotFound());
         app.MapGet("/staff", _staff);
         app.MapGet("/version", () => CompanyPaths.ApiVersion);
@@ -35,30 +38,94 @@ public static class CompanyApi
             WorkItem _item = work.Add(new NewWork(request.Title, request.Details, "office", request.Key) { Assignee = Staff.Adam, IsUrgent = request.IsUrgent });
             audit.Write(Staff.Owner, "requested", _item.Id, request.Title);
         });
-        app.MapPost("/work/{id}/accept", (long id, WorkStore work, AuditLog audit) => _done(work.Accept(id), audit, "accepted", id, ""));
+        app.MapPost("/work/{id}/accept", (long id, Registry registry, FileRoom room, StyleBook styles, AuditLog audit) =>
+        {
+            if (styles.Accept(id)) return _done(true, audit, "guide_accepted", id, "");
+            bool _isDone = registry.Accept(id);
+            if (_isDone) room.WriteOutgoing();
+            return _done(_isDone, audit, "accepted", id, "");
+        });
+        app.MapPost("/work/{id}/copy", (long id, bool keep, FileRoom room, AuditLog audit) => _done(room.SettleCopy(id, keep), audit, keep ? "copy_registered" : "copy_deleted", id, ""));
         app.MapPost("/work/{id}/answer", (long id, OwnerAnswer answer, WorkStore work, AuditLog audit)
             => _done(work.Answer(id, answer.Text), audit, "answered", id, answer.Text));
         app.MapPost("/work/{id}/cancel", (long id, WorkStore work, AuditLog audit) => _done(work.Cancel(id), audit, "cancelled", id, ""));
         app.MapPut("/work/{id}", (long id, WorkEdit edit, WorkStore work, AuditLog audit) => _done(work.Edit(id, edit), audit, "edited", id, edit.Title));
+        _mapLetters(app);
         _mapRegistry(app);
+        _mapMemory(app);
+    }
+
+    private static void _mapMemory(WebApplication app)
+    {
+        app.MapGet("/memory", (MemoryStore memory) => memory.All(true));
+        app.MapPost("/memory", (MemoryEdit edit, MemoryStore memory, AuditLog audit) => _remember(() => memory.Add(edit, Staff.Owner, true).Id, audit, "memory_added"));
+        app.MapPut("/memory/{id}", (long id, MemoryEdit edit, MemoryStore memory, AuditLog audit) => _remember(() => memory.Change(id, edit, Staff.Owner, true).Id, audit, "memory_changed"));
+        app.MapPost("/memory/{id}/keep", (long id, MemoryStore memory, AuditLog audit) => _remember(() => memory.Keep(id).Id, audit, "memory_kept"));
+        app.MapPost("/memory/{id}/forget", (long id, MemoryStore memory, AuditLog audit) => _remember(() => { memory.Forget(id, true); return id; }, audit, "memory_forgotten"));
+        app.MapPost("/memory/{id}/restore", (long id, MemoryStore memory, AuditLog audit) => _remember(() => { memory.Restore(id); return id; }, audit, "memory_restored"));
+        app.MapPost("/style/mail", (StyleBook styles) => styles.StartFromMail() is { } _problem ? Results.BadRequest(_problem) : Results.Ok());
+        app.MapPost("/style/code", (CodeFolder folder, StyleBook styles) => styles.StartFromCode(folder.Path) is { } _problem ? Results.BadRequest(_problem) : Results.Ok());
+    }
+
+    /// <summary>Only the number goes into the audit log. That can never be deleted, but what's remembered can.</summary>
+    private static IResult _remember(Func<long> step, AuditLog audit, string action)
+    {
+        try
+        {
+            long _id = step();
+            audit.Write(Staff.Owner, action, null, $"#{_id}");
+            return Results.Ok(_id);
+        }
+        catch (MemoryRefusedException ex)
+        {
+            return Results.BadRequest(ex.Message);
+        }
+    }
+
+    private static void _mapLetters(WebApplication app)
+    {
+        app.MapPost("/work/{id}/letter", (long id, LetterDesk letters, AuditLog audit) => _done(letters.Start(id), audit, "letter_started", id, ""));
+        app.MapPut("/work/{id}/letter", (long id, LetterEdit edit, LetterDesk letters) => letters.Save(id, edit) ? Results.Ok() : Results.Conflict());
+        app.MapPost("/work/{id}/send", (long id, LetterEdit edit, LetterDesk letters, MailLink mail, AuditLog audit) =>
+        {
+            LetterEdit _letter = new LetterEdit(edit.To.Trim(), edit.Subject.ReplaceLineEndings(" ").Trim(), edit.Body.Trim());
+            if (!mail.CanSend) return Results.BadRequest(Texts.CantSend);
+            if (LetterText.Recipients(_letter.To) == null) return Results.BadRequest(Texts.BadRecipient);
+            if (_letter.Subject == "" || _letter.Body == "") return Results.BadRequest(Texts.LetterEmpty);
+            return _done(letters.Approve(id, _letter, mail.Account), audit, "letter_approved", id, $"{_letter.To}, {LetterDesk.HashOf(mail.Account, _letter)}");
+        });
     }
 
     private static void _mapRegistry(WebApplication app)
     {
-        app.MapGet("/registry", (string? search, string? kind, Registry registry)
-            => registry.Find(search ?? "", Enum.TryParse(kind, out LetterKind _kind) ? _kind : null, 200));
-        app.MapGet("/registry/{id}", (long id, Registry registry) => registry.Letter(id) is { } _letter ? Results.Ok(_letter) : Results.NotFound());
-        app.MapGet("/registry/{id}/file", (long id, Registry registry) => registry.FileOf(id) is { } _path ? Results.File(_path, "message/rfc822") : Results.NotFound());
+        app.MapGet("/registry", (string? search, LetterKind? kind, DocumentType? type, DocumentStatus? status, DocumentDirection? direction, Registry registry)
+            => registry.Find(search ?? "", new RegistryFilter(kind, type, status, direction), 200));
+        app.MapGet("/registry/{id}", (long id, Registry registry) => registry.Read(id) is { } _document ? Results.Ok(_document) : Results.NotFound());
+        app.MapPost("/registry/files", async (HttpContext context, string name, FileRoom room) =>
+        {
+            context.Features.Get<IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = null;
+            return await room.TakeIn(context.Request.Body, name, context.RequestAborted);
+        });
+        app.MapPost("/registry/{id}/fetch", async (long id, Registry registry, FileRoom room) => registry.Read(id) is { } _document ? Results.Ok(await room.Fetch(_document.Entry)) : Results.NotFound());
+        app.MapPost("/registry/{id}/task", (long id, DocumentTask task, Registry registry, AuditLog audit) =>
+        {
+            if (registry.Read(id) is not { } _document) return Results.NotFound();
+            WorkItem _item = registry.GiveTask(id, new NewWork(string.Format(Texts.WorkWith, _document.Entry.Subject), task.Text, "office", task.Key))!;
+            audit.Write(Staff.Owner, "requested", _item.Id, $"{_document.Entry.No}: {task.Text}");
+            return Results.Ok();
+        });
+        app.MapPost("/registry/{id}/close", (long id, Registry registry, AuditLog audit) => _done(registry.Close(id), audit, "document_closed", null, registry.Read(id)?.Entry.No ?? ""));
+        app.MapPost("/registry/{id}/reopen", (long id, Registry registry, AuditLog audit) => _done(registry.Reopen(id), audit, "document_reopened", null, registry.Read(id)?.Entry.No ?? ""));
         app.MapPut("/registry/{id}/kind", (long id, LetterKindEdit edit, Registry registry, AuditLog audit) =>
         {
             if (!registry.Correct(id, edit.Kind)) return Results.NotFound();
-            audit.Write(Staff.Owner, "resorted", registry.Letter(id)!.Entry.WorkItemId, $"letter {id}: {edit.Kind}");
+            audit.Write(Staff.Owner, "resorted", registry.Read(id)!.Entry.WorkItemId, $"letter {id}: {edit.Kind}");
             return Results.Ok();
         });
         app.MapPost("/mail/check", (MailWatcher mail) => mail.CheckNow());
     }
 
-    private static IResult _done(bool ok, AuditLog audit, string action, long id, string detail)
+    private static IResult _done(bool ok, AuditLog audit, string action, long? id, string detail)
     {
         if (!ok) return Results.Conflict();
         audit.Write(Staff.Owner, action, id, detail);

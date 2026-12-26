@@ -65,7 +65,7 @@
 
       <Border Classes="sheet" Padding="28,22" IsVisible="{Binding HasMail}">
         <StackPanel Spacing="12">
-          <TextBlock Classes="step" Text="Gmail" />
+          <TextBlock Classes="step" Text="Gmail és naptár" />
           <StackPanel Spacing="12" IsVisible="{Binding IsClientMissing}">
             <TextBlock Classes="say" Text="Brigi innen kapja a leveleidet. Ez a lépés ráér, később is megtalálod a Beállításokban." />
             <Expander Header="Beállítom a Gmailt">
@@ -76,6 +76,7 @@
               <HyperlinkButton NavigateUri="https://console.cloud.google.com/projectcreate" Content="Új projekt" Padding="0" />
               <TextBlock Classes="say" Text="2. Kapcsold be benne a Gmail API-t az Enable gombbal." />
               <HyperlinkButton NavigateUri="https://console.cloud.google.com/apis/library/gmail.googleapis.com" Content="Gmail API" Padding="0" />
+              <HyperlinkButton NavigateUri="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" Content="Google Calendar API, ezt is kapcsold be" Padding="0" />
               <TextBlock Classes="say" Text="3. Add meg az alkalmazás nevét és a címedet. Ha a célközönségnél (Audience) van Personal, azt válaszd. Ha nincs, akkor az Externalt, és utána nyomd meg a Publish app gombot, különben hetente újra be kell jelentkezned." />
               <HyperlinkButton NavigateUri="https://console.cloud.google.com/auth/overview" Content="Az alkalmazás adatai" Padding="0" />
               <TextBlock Classes="say" Text="4. Hozz létre egy klienst (Create client), a típusa Desktop app legyen, és töltsd le a JSON-fájlját." />
@@ -88,7 +89,7 @@
             </Expander>
           </StackPanel>
           <StackPanel Spacing="12" IsVisible="{Binding CanOpenGmail}">
-            <TextBlock Classes="say" Text="Jelentkezz be a böngészőben, és engedélyezd a levelek olvasását. Ha a Google azt írja, hogy nem ellenőrizte az alkalmazást, az a saját projekted miatt van: Advanced, majd Go to OwnCompany." />
+            <TextBlock Classes="say" Text="Jelentkezz be a böngészőben, és engedélyezd a levelek olvasását, a küldést és a naptárat. Levél csak akkor megy ki, ha az Irodában jóváhagytad. A program saját naptárat készít a határidőknek, a többi naptáradat nem látja. Ha a Google azt írja, hogy nem ellenőrizte az alkalmazást, az a saját projekted miatt van: Advanced, majd Go to OwnCompany." />
             <TextBlock Classes="trouble" Text="{Binding GmailError}" IsVisible="{Binding GmailError.Length}" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Classes="accent" Content="Bejelentkezem a Google-fiókomba" Click="_signIn" />
@@ -102,7 +103,42 @@
           <StackPanel Spacing="12" IsVisible="{Binding IsGmailReady}">
             <TextBlock Classes="say" Text="{Binding GmailLine}" />
             <TextBlock Classes="trouble" Text="{Binding GmailError}" IsVisible="{Binding GmailError.Length}" />
+            <TextBlock Classes="say" IsVisible="{Binding HasCalendar}" Text="A határidők az OwnCompany határidők nevű naptárba kerülnek a Google Naptáradban." />
+            <TextBlock Classes="trouble" Text="{Binding CalendarError}" IsVisible="{Binding CalendarError.Length}" />
+            <TextBlock Classes="say" IsVisible="{Binding NeedsSending}" Text="Levelet még nem tudok küldeni. Jelentkezz be újra, és engedélyezd a küldést is. Ezután is csak az megy ki, amit az Irodában jóváhagysz." />
+            <StackPanel Spacing="8" IsVisible="{Binding NeedsCalendar}">
+              <TextBlock Classes="say" Text="A határidők még nem kerülnek a Google Naptáradba. Kapcsold be a projektedben a Google Calendar API-t, aztán jelentkezz be újra, és engedélyezd a naptárat is." />
+              <HyperlinkButton NavigateUri="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" Content="Google Calendar API" Padding="0" />
+            </StackPanel>
+            <Button Classes="accent" Content="Bejelentkezem újra a Google-fiókomba" Click="_signIn" IsVisible="{Binding NeedsSignIn}" />
             <Button Content="Leválasztom a postafiókot" Command="{Binding ForgetGmailCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="sheet" Padding="28,22" IsVisible="{Binding HasNas}">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="step" Text="Irattár a NAS-on" />
+          <StackPanel Spacing="12" IsVisible="{Binding IsEnteringNas}">
+            <TextBlock Classes="say" Text="Ide kerülnek a lezárt dokumentumok egy nap után. A megosztott mappában három mappa lesz: a sendboxba te teszel be fájlokat, az inbox és az outbox az irattár. Ami hiányzik, azt a program létrehozza." />
+            <TextBox Text="{Binding NasAddress}" PlaceholderText="A NAS IP-címe, például 192.168.1.10" />
+            <TextBox Text="{Binding NasShare}" PlaceholderText="A megosztott mappa neve" />
+            <TextBox Text="{Binding NasUser}" PlaceholderText="Felhasználónév" />
+            <TextBox Text="{Binding NasPassword}" PlaceholderText="Jelszó" PasswordChar="•" />
+            <TextBlock Classes="say" Text="A jelszó a géped kulcstárába kerül. Ha a NAS-on csak ennek a programnak hozol létre felhasználót, akkor máshoz nem fér hozzá." />
+            <TextBlock Classes="trouble" Text="{Binding NasError}" IsVisible="{Binding NasError.Length}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Classes="accent" Content="Kapcsolat próbája" Command="{Binding ConnectNasCommand}" />
+              <Button Content="Mégse" Command="{Binding ChangeNasCommand}" IsVisible="{Binding IsChangingNas}" />
+            </StackPanel>
+          </StackPanel>
+          <StackPanel Spacing="12" IsVisible="{Binding IsNasReady}">
+            <TextBlock Classes="say" Text="{Binding NasLine}" />
+            <TextBlock Classes="trouble" Text="{Binding NasError}" IsVisible="{Binding NasError.Length}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="Módosítom" Command="{Binding ChangeNasCommand}" />
+              <Button Content="Leválasztom a NAS-t" Command="{Binding ForgetNasCommand}" />
+            </StackPanel>
           </StackPanel>
         </StackPanel>
       </Border>

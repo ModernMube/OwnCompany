@@ -7,13 +7,17 @@
     <DockPanel>
       <TextBlock DockPanel.Dock="Top" Classes="statement" Text="{Binding Statement}" />
       <TextBlock DockPanel.Dock="Top" Classes="faint" Text="{Binding Hint}" TextWrapping="Wrap" Margin="0,2,0,12" />
-      <TextBox DockPanel.Dock="Top" CornerRadius="19" Text="{Binding Search}" PlaceholderText="Feladó, tárgy vagy szöveg" Margin="0,0,0,8" />
-      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+      <TextBox DockPanel.Dock="Top" CornerRadius="19" Text="{Binding Search}" PlaceholderText="Iktatószám, küldő, tárgy vagy szöveg" Margin="0,0,0,8" />
+      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
         <Button DockPanel.Dock="Right" Content="Frissítés" Command="{Binding CheckMailCommand}" IsVisible="{Binding HasMailbox}" Margin="8,0,0,0" ToolTip.Tip="Most megnézi, jött-e új levél" />
-        <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" HorizontalAlignment="Stretch" />
+        <Button Content="Dokumentum iktatása" Click="_handIn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="Fájlt adsz át Briginek, ő iktatja. Az eredeti a helyén marad" />
       </DockPanel>
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="*,8,*" Margin="0,0,0,14">
+        <ComboBox ItemsSource="{Binding Types}" SelectedItem="{Binding Type}" HorizontalAlignment="Stretch" />
+        <ComboBox Grid.Column="2" ItemsSource="{Binding Statuses}" SelectedItem="{Binding Status}" HorizontalAlignment="Stretch" />
+      </Grid>
       <TextBlock DockPanel.Dock="Top" Text="{Binding Message}" TextWrapping="Wrap" IsVisible="{Binding Message.Length}" Margin="0,0,0,12" />
-      <ListBox ItemsSource="{Binding Letters}" SelectedItem="{Binding Selected}" Background="Transparent">
+      <ListBox ItemsSource="{Binding Documents}" SelectedItem="{Binding Selected}" Background="Transparent">
         <ListBox.Styles>
           <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
           <Style Selector="ListBoxItem Border.paper">
@@ -25,12 +29,13 @@
           <Style Selector="ListBoxItem"><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="0,0,0,8" /></Style>
         </ListBox.Styles>
         <ListBox.ItemTemplate>
-          <DataTemplate x:DataType="vm:LetterCard">
+          <DataTemplate x:DataType="vm:DocumentCard">
             <Border Classes="paper">
               <StackPanel Spacing="3">
-                <TextBlock Classes="faint" Text="{Binding Partner}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Classes="faint" Text="{Binding No}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 <TextBlock Text="{Binding Subject}" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
                 <TextBlock Classes="faint" Text="{Binding Line}" />
+                <TextBlock Classes="faint" Text="{Binding Status}" />
               </StackPanel>
             </Border>
           </DataTemplate>
@@ -41,7 +46,7 @@
     <Border Grid.Column="2" Classes="sheet" ClipToBounds="True" IsVisible="{Binding !HasOpened}">
       <StackPanel VerticalAlignment="Center" Spacing="24" Margin="24">
         <Viewbox Width="200" Height="200"><ContentControl Content="{Binding Keeper}" /></Viewbox>
-        <TextBlock Text="A fontos leveleid itt kapnak iktatószámot. A tájékoztatókat és a hirdetéseket a Gmailben találod." FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="330" TextAlignment="Center" />
+        <TextBlock Text="Itt van minden bejövő és kimenő irat a saját számával. A tájékoztatókat és a hirdetéseket a Gmailben találod." FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="330" TextAlignment="Center" />
       </StackPanel>
     </Border>
 
@@ -61,12 +66,20 @@
           </StackPanel>
         </ScrollViewer>
         <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="32,18">
+          <StackPanel Spacing="10">
+          <DockPanel IsVisible="{Binding IsIncoming}">
+            <Button DockPanel.Dock="Right" Classes="accent" Content="Átadom" Command="{Binding GiveTaskCommand}" VerticalAlignment="Bottom" Margin="8,0,0,0" />
+            <TextBox Text="{Binding Task}" PlaceholderText="Mit csináljanak vele?" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="120" />
+          </DockPanel>
           <WrapPanel ItemSpacing="8" LineSpacing="8">
-            <TextBlock Text="Besorolás" VerticalAlignment="Center" FontWeight="SemiBold" />
-            <ComboBox ItemsSource="{Binding Sorts}" SelectedItem="{Binding SortedAs}" PlaceholderText="Besorolásra vár" ToolTip.Tip="Ha átírod, a feladó következő levelénél ezt is figyelembe veszi. A tájékoztató és a hirdetés lekerül erről a listáról" />
-            <HyperlinkButton NavigateUri="{Binding Opened.Link}" Content="Megnyitom a Gmailben" />
-            <Button Content="Mentés fájlba" Click="_saveFile" />
+            <Button Content="Lezárom" Command="{Binding CloseCommand}" IsVisible="{Binding CanClose}" ToolTip.Tip="Nincs vele több dolog. A folyamatban lévő munkát is leállítja" />
+            <Button Content="Újranyitom" Command="{Binding ReopenCommand}" IsVisible="{Binding CanReopen}" />
+            <Button Content="{Binding FileText}" Click="_showFile" />
+            <TextBlock IsVisible="{Binding Opened.IsMail, FallbackValue=False}" Text="Besorolás" VerticalAlignment="Center" FontWeight="SemiBold" />
+            <ComboBox IsVisible="{Binding Opened.IsMail, FallbackValue=False}" ItemsSource="{Binding Sorts}" SelectedItem="{Binding SortedAs}" PlaceholderText="Besorolásra vár" ToolTip.Tip="Ha átírod, a feladó következő levelénél ezt is figyelembe veszi. A tájékoztató és a hirdetés lekerül az iktatóból" />
+            <HyperlinkButton IsVisible="{Binding Opened.IsMail, FallbackValue=False}" NavigateUri="{Binding Opened.Link}" Content="Megnyitom a Gmailben" />
           </WrapPanel>
+          </StackPanel>
         </Border>
       </Grid>
     </Border>

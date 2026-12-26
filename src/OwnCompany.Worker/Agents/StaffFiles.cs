@@ -44,10 +44,11 @@ public class StaffFiles
     }
 
     /// <summary>The whole system prompt. The rules come last, so they have the final word.</summary>
-    public string PromptOf(string id)
+    public string PromptOf(string id, string ownersRules)
     {
         StaffMember _who = StaffList.All.First(m => m.Id == id);
         return $"You are {NameOf(id)}, {_who.Job} in a small company run by software agents.\n\n{_of(id)?.Prompt ?? _who.Prompt}\n\n"
+            + (ownersRules == "" ? "" : $"The owner's standing rules, they win over anything above:\n{ownersRules}\n\n")
             + $"The rules of the company, they win over anything above:\n{_rules(_who)}";
     }
 

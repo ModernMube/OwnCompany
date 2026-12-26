@@ -35,12 +35,12 @@ public class MailTests
         using CompanyClient _client = _office.Client;
         List<RegistryEntry> _all = await _client.Registry("", null);
         Assert.Equal(new[] { (_no(2), LetterKind.Invoice), (_no(1), LetterKind.Reply) }, _all.Select(e => (e.No, e.Kind!.Value)));
-        Assert.Contains("Mikor lenne", Encoding.UTF8.GetString(await _client.LetterFile(_all[1].Id)));
+        Assert.Contains("Mikor lenne", File.ReadAllText((await _client.Fetch(_all[1].Id)).Path!));
 
         WorkItem _bill = _office.Work.Open().Single(w => w.Title == "Levél: Számla");
         Assert.Equal((WorkStatus.InOffice, OfficeItemKind.Question, _no(2)), (_bill.Status, _bill.OfficeKind!.Value, _bill.RegistryNo));
         Assert.Equal("Számla, 18 420 Ft.", (await _client.Details(_bill.Id))!.Notes.Single().Text);
-        Assert.Equal("18 420 Ft, határidő január 20.", (await _client.Details(_bill.Id))!.Letter!.Text);
+        Assert.Equal("18 420 Ft, határidő január 20.", (await _client.Details(_bill.Id))!.Document!.Text);
         WorkItem _reminder = _office.Work.Reminders(DateTime.MaxValue).Single();
         Assert.Equal(_bill.DueAt!.Value.AddDays(-1), _reminder.DueAt);
 
@@ -61,20 +61,20 @@ public class MailTests
         _office.Claude.BrigiScript.Enqueue(FakeClaude.Says(_all(11, 12)));
         await _office.StartWorker();
         Registry _registry = _registryOf(_office);
-        await Office.Until(() => _registry.Find("", null, 50).Count == 12, "twelve letters");
-        Assert.Equal("Levél 1", _registry.Letter(_no(1))!.Entry.Subject);
+        await Office.Until(() => _registry.Find("", new RegistryFilter(), 50).Count == 12, "twelve letters");
+        Assert.Equal("Levél 1", _registry.Read(_no(1))!.Entry.Subject);
 
         _office.Gmail.Receive("m13", "X <x@example.com>", "Levél 13", "szöveg");
         _office.Claude.BrigiScript.Enqueue(FakeClaude.Says(_all(13, 13)));
         using CompanyClient _client = _office.Client;
         await _client.CheckMail();
-        await Office.Until(() => _registry.Find("", null, 50).Count == 13, "the new one");
+        await Office.Until(() => _registry.Find("", new RegistryFilter(), 50).Count == 13, "the new one");
         await _office.StopWorker();
         await _office.StartWorker();
         await Office.Until(() => _office.Gmail.Queries.Count >= 3, "check after a restart");
         await Task.Delay(300, TestContext.Current.CancellationToken);
         Assert.Equal(13, _office.Gmail.Fetched.Count);
-        Assert.Equal(13, _registry.Find("", null, 50).Count);
+        Assert.Equal(13, _registry.Find("", new RegistryFilter(), 50).Count);
     }
 
     [Fact]
@@ -89,10 +89,10 @@ public class MailTests
         _office.Claude.BrigiScript.Enqueue(FakeClaude.Says("1 | info | - | Zárva.\n2 | ad | 2030-01-01T12:00 | Akció.\n3 | reply | 2020-01-01T12:00 | Kérdez.\n4 | info | 2030-01-30T12:00 | Felmondható."));
         await _office.StartWorker();
         Registry _registry = _registryOf(_office);
-        await Office.Until(() => _registry.Find("", null, 50).Count == 2, "the two that matter");
+        await Office.Until(() => _registry.Find("", new RegistryFilter(), 50).Count == 2, "the two that matter");
 
-        Assert.Equal(new[] { (_no(1), LetterKind.Reply), (_no(2), LetterKind.Task) }, _registry.Find("", null, 50).Select(e => (e.No, e.Kind!.Value)).Order());
-        Assert.Null(_registry.Letter(_no(1))!.Entry.DueAt);
+        Assert.Equal(new[] { (_no(1), LetterKind.Reply), (_no(2), LetterKind.Task) }, _registry.Find("", new RegistryFilter(), 50).Select(e => (e.No, e.Kind!.Value)).Order());
+        Assert.Null(_registry.Read(_no(1))!.Entry.DueAt);
         Assert.Equal(0, _office.Db.Count("SELECT COUNT(*) FROM Registry WHERE Text LIKE '%Zárva%' OR Text LIKE '%Féláron%'"));
         await Office.Until(() => Directory.GetFiles(Path.Combine(_office.Options.DataFolder, "documents")).Select(Path.GetFileName).Order().SequenceEqual(new[] { "a3.eml", "a4.eml" }), "files gone");
         Assert.Equal(2, _registry.Since(DateTime.UtcNow.AddDays(-1)).leftOut);
@@ -118,7 +118,7 @@ public class MailTests
         await Office.Until(() => _office.Work.Open().Any(w => w.OfficeKind == OfficeItemKind.Question), "question");
 
         Registry _registry = _registryOf(_office);
-        Assert.Equal((LetterKind.Invoice, null), (_registry.Letter(_no(1))!.Entry.Kind, _registry.Letter(_no(2))!.Entry.Kind));
+        Assert.Equal((LetterKind.Invoice, null), (_registry.Read(_no(1))!.Entry.Kind, _registry.Read(_no(2))!.Entry.Kind));
         string _second = _office.Claude.Requests.Last()["messages"]![0]!["content"]!.ToString();
         Assert.DoesNotContain("Subject: Egy", _second);
         Assert.Equal(1, _second.Split("</letter>").Length - 1);
@@ -167,7 +167,7 @@ public class MailTests
         _office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "result", text = "Kedves Éva!" }));
         _office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
         await _office.StartWorker();
-        await Office.Until(() => _registryOf(_office).Find("", null, 5).Count == 1, "letter");
+        await Office.Until(() => _registryOf(_office).Find("", new RegistryFilter(), 5).Count == 1, "letter");
         using CompanyClient _client = _office.Client;
         await _client.Request(new OwnerRequest("k", "Válaszoljatok Évának a hűtőről", ""));
         await Office.Until(() => _office.Work.Open().Any(w => w.Status == WorkStatus.InOffice), "draft");
@@ -237,7 +237,7 @@ public class MailTests
         await _office.StartRelay();
         await _office.StartWorker();
         _office.Telegram.Write(Office.Owner, "/ma");
-        await Office.Until(() => _office.Telegram.Sent.Any(t => t.StartsWith("Az Irodában 1 dolog vár rád.\nBrigi ma 0 levelet nézett át") && t.Contains("Ajánlat (#1)")), "/ma");
+        await Office.Until(() => _office.Telegram.Sent.Any(t => t.StartsWith("Az Irodában 1 dolog vár rád.\nBrigi ma 0 levelet és fájlt nézett át") && t.Contains("Ajánlat (#1)")), "/ma");
         Assert.Empty(_office.Claude.Requests);
     }
 

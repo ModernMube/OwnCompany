@@ -13,10 +13,18 @@ public record TelegramStatus(TelegramState State, string? BotName = null, string
 public enum MailState { Missing, SignedOut, SigningIn, Connected }
 
 /// <summary>The owner's Gmail. Missing means we don't have the Google client file yet.</summary>
-public record MailStatus(MailState State, string? Address = null, string? SignInUrl = null, string? Error = null, DateTime? Checked = null);
+public record MailStatus(MailState State, string? Address = null, string? SignInUrl = null, string? Error = null, DateTime? Checked = null, bool CanSend = false);
 
-/// <summary>Mail is null only if an older worker answers.</summary>
-public record SetupStatus(ClaudeStatus Claude, TelegramStatus Telegram, bool IsDone, MailStatus? Mail = null);
+/// <summary>The calendar of deadlines. It's off until the owner signs in to Google with that permission as well.</summary>
+public record CalendarStatus(bool IsOn, string? Error = null);
+
+/// <summary>The archive. Without an address it isn't set up yet, Error is about the last try.</summary>
+public record NasStatus(string? Address = null, string? Share = null, string? User = null, string? Error = null, DateTime? Seen = null);
+
+public record NasLogin(string Address, string Share, string User, string Password);
+
+/// <summary>The last three are null only if an older worker answers.</summary>
+public record SetupStatus(ClaudeStatus Claude, TelegramStatus Telegram, bool IsDone, MailStatus? Mail = null, CalendarStatus? Calendar = null, NasStatus? Nas = null);
 
 /// <summary>Content of the json that Google gives for a desktop client.</summary>
 public record GoogleClientFile(string Json);

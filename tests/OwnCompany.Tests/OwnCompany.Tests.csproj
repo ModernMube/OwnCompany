@@ -11,6 +11,7 @@
     <ProjectReference Include="../../src/OwnCompany.Relay/OwnCompany.Relay.csproj" />
     <ProjectReference Include="../../src/OwnCompany.Worker/OwnCompany.Worker.csproj" />
     <PackageReference Include="Avalonia.Headless" />
+    <PackageReference Include="SMBLibrary.Adapters" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
 </Project>

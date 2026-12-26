@@ -2,15 +2,15 @@
 
 A small company run by software agents. The owner talks to Szintia on Telegram, she passes the work on.
 Ádám hands the tasks out and checks them, and what gets done lands in the owner's office in the desktop app.
-Brigi reads the owner's mailbox and sorts what comes in. Phases 0, 1 and 2 of the plan are in. Nothing in here can publish or send
-mail yet, that comes with its own gate in phase 3.
+Brigi is the secretary: she registers every document that comes in or goes out and keeps the archive. Phases 0 to 4 of the plan are in.
+A letter only goes out after the owner approved it in the Iroda, and nothing in here can publish anything yet.
 
 | Project | Runs on | Job |
 | --- | --- | --- |
 | `OwnCompany.Core` | both | shared models and the SQLite helper |
 | `OwnCompany.Relay` | VPS | receives and stores Telegram messages, sends replies and reminders |
-| `OwnCompany.Worker` | main machine | task list, audit log, scheduler, mailbox, and the agents: Szintia, Ádám, Brigi, Veronika |
-| `OwnCompany.App` | main machine | the owner's window: Iroda (what waits for a decision), Munkaterület (who does what) and Iktató (the letters that matter) |
+| `OwnCompany.Worker` | main machine | task list, audit log, scheduler, mailbox, outgoing gate, registry, archive, and the agents: Szintia, Ádám, Brigi, Veronika |
+| `OwnCompany.App` | main machine | the owner's window: Iroda (what waits for a decision), Munkaterület (who does what) Iktató (every incoming and outgoing document) and Memória (what the company remembers) |
 
 A message is confirmed to Telegram only after the relay saved it, and marked delivered on the VPS only after the
 worker saved it as a task. The chat id + message id pair is unique in the task list, so a resend changes nothing.
@@ -51,9 +51,10 @@ The app starts the worker by itself and leads through the setup on the first run
    and a run is stopped if it would go past the plan's limit for extra money.
 2. Telegram: create a bot with [@BotFather](https://t.me/BotFather) and paste its token. Then send the bot the code the app
    shows, that's how it learns who the owner is. This step can wait, tasks can be given in the app too.
-3. Gmail: can wait too. See below.
+3. Gmail and the calendar: can wait too. See below.
+4. The archive on a NAS: can wait as well, documents stay on this machine until then.
 
-The bot token, the Google client and the Gmail sign-in go into the macOS Keychain (`OwnCompany`), on other systems into a file only the user can read. The setup
+The bot token, the Google client, the Google sign-in and the NAS password go into the macOS Keychain (`OwnCompany`), on other systems into a file only the user can read. The setup
 can be opened again with the Beállítások button. The subscription is for the owner's own use: a version made for others
 would need API keys.
 
@@ -64,19 +65,85 @@ stop it as well. The Leállítás button in the window stops both.
 ## Letters
 
 Google wants every program to have its own client. The Gmail card in the setup leads through it: a project in the Google Cloud
-Console, the Gmail API turned on, an app for the owner's own use, and a client of the type Desktop app. The downloaded JSON is picked
+Console, the Gmail API and the Google Calendar API turned on, an app for the owner's own use, and a client of the type Desktop app. The downloaded JSON is picked
 in the app, then comes the sign-in in the browser. An External app has to be published too: while it is in Testing, Google
 [ends the sign-in after 7 days](https://developers.google.com/identity/protocols/oauth2#expiration).
 
-The program only asks for `gmail.readonly`, so it can't send, delete or label anything. The sorting is kept in our own registry.
+Of the mailbox the program asks for `gmail.readonly` and `gmail.send`, so it can't delete or label anything. The sorting is kept in our own registry.
+Who signed in before sending existed has to do it once more, until then the letters can be written but not sent.
 
 The worker looks into the mailbox every `MailMinutes` (10), starting from the moment of the sign-in. What Gmail put
 under Promotions, Social or Forums isn't downloaded at all. The rest goes to Brigi ten at a time, and she has no tools while reading
 them, so a letter can't make her do anything. News and ads are dropped after that, only their Gmail id stays so they don't come in
 again. The others get a number like `B-2026/0001`, with the whole mail in `documents` in the data folder.
+A letter and its attachments are one document.
 Letters that need a reply or some action, and those with a deadline, get onto the owner's desk, and a reminder comes a day before the
 deadline. The kind can be changed in the Iktató, Brigi is told about it at that sender's next letter. `/ma` on Telegram lists
 what waits for the owner, also without a model.
+
+## Sending a letter
+
+Veronika writes the draft, Ádám checks it and puts it on the owner's desk as a letter: recipient, subject, text. All three can be changed in the
+Iroda, and the owner can write one alone too. An address has to come from the owner's words, the memory or the registry, a made-up one is refused. A
+draft nobody touched for 72 hours is mentioned once by Szintia.
+
+The Elküldöm button is the only approval there is. No agent has a tool for it, and it can't be done from Telegram. What was on the screen at that moment gets a
+`K-` number and is sealed, triggers in the database (`CompanyDb.cs`) don't let it change. `Mail/OutboundGate.cs` sends it, and that's the only place where anything
+leaves from. An answer goes into the conversation of the original letter.
+
+If Google refuses the letter, it comes back to the desk with the reason. If it isn't clear whether it went out (a timeout, a crash), the gate looks among the sent
+letters, a few times `SentCheckSeconds` (15) apart. It never sends the same approval twice: a letter it can't find comes back too, and the owner decides.
+
+Attachments and copies (cc) can't be sent yet.
+
+## Memory
+
+The rules of the memory are kept by `Storage/MemoryStore.cs` and by triggers in the database, not by prompts. There are three levels:
+
+| Level | What | Who can write it | When does it go |
+| --- | --- | --- | --- |
+| Szabály (Core) | rules for everybody or for one colleague, in every prompt, 2000 characters in all | the owner | the owner withdraws it, all its versions stay |
+| Tartós (LongTerm) | facts, habits, corrections, style guides | the owner, or Szintia from the owner's message | only when the owner says so |
+| Átmeneti (ShortTerm) | what matters for some days | same | after 14 days without use |
+
+What's forgotten can be brought back for 30 days. A text is never rewritten, a new version takes the place of the old one. A short-term note used in 5
+tasks within 30 days is offered to be kept. Rules are always sent to the colleague, of the rest only what a full-text search finds for
+the task, the owner's habits, and the latest few.
+
+Only Szintia has a tool for saving, and it stops working in a run once she has looked at tasks, those can hold a stranger's words. The program adds
+to her answer what was saved. Passwords, keys, card and account numbers are refused, also from the owner. These commands are carried out without a model:
+`/memoria` (list), `/szabaly` (new rule, or `/szabaly #12` and a new text), `/felejt 12`, `/megjegyez 12` (keep for good).
+
+Style guides are made with the Stílus tanulása button in the Memória: Veronika's from at most 25 sent letters, Bálint's from 8 source files of a folder.
+A guide lands in the Iroda and is only used once it's accepted. After 3 letters where the owner changed the draft, Veronika makes a better version by herself.
+
+## Documents
+
+Everything in the Iktató has a number (`B-` for incoming, `K-` for outgoing), a type, a status, and somebody who has it at the moment.
+The status follows the tasks, by triggers in the database (`CompanyDb.cs`): waiting until the owner says what to do with it, processing while
+there's work on it, closed when all its tasks are. The owner can close or reopen it by hand. A finished piece of work the owner accepts in the
+Iroda becomes an outgoing document.
+
+Files come in through the Iktató or through the NAS. They get a number right away and go into the folder of the day,
+`~/OwnCompany/Iroda/2026-12-25` (`OfficePath` changes the first part). Brigi reads the beginning and writes a sentence about it. The search looks
+into text, PDF, docx and xlsx files, anything else can be found by its name. The very same file isn't registered twice.
+
+The archive is a shared folder on a NAS in the home network, over SMB 2 or 3. Its address, share, user and password are in the setup, and
+only private addresses are accepted. There are three folders in it, made by the program if they're missing:
+
+- `sendbox`: whatever is put here gets registered as an incoming document. It's looked at every minute (`NasSeconds`), and a file is only taken
+  once it stopped changing.
+- `inbox` and `outbox`: the archive of incoming and outgoing documents, by year and month. A document gets here a day after it was closed
+  (`ArchiveHours`).
+
+No agent has a hand in copying and deleting, that's all in `Files/FileRoom.cs`. A file is only deleted after its copy was read back and
+turned out to be the same. If the NAS is away, everything stays where it is, and Szintia says so after a day.
+
+An archived document can be asked back, in the Iktató or from Szintia. A copy goes into the folder of the day and is deleted a day later. If it
+was changed meanwhile, the owner is asked first.
+
+Deadlines of open tasks are copied into a Google calendar the program makes for itself (`calendar.app.created`, the owner's other calendars
+can't be seen with that). It goes one way only: a change made in the calendar doesn't come back. Who signed in before this existed has to do it once more.
 
 ## Changing a colleague
 

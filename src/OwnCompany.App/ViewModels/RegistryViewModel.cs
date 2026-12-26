@@ -4,126 +4,227 @@ using OwnCompany.Core;
 
 namespace OwnCompany.App.ViewModels;
 
-/// <summary>A letter as it shows up in the book, or above the talk in the office.</summary>
-public class LetterCard
+/// <summary>A document as it shows up in the book, or above the talk in the office.</summary>
+public class DocumentCard
 {
     public RegistryEntry Entry { get; }
     public string Text { get; }
 
-    public LetterCard(RegistryEntry entry, string text = "")
+    public DocumentCard(RegistryEntry entry, string text = "")
     {
         Entry = entry;
-        Text = text;
+        Text = text != "" ? text : "Ennek a fájlnak a tartalmát a program nem tudja kiolvasni, a neve és a tárgya alapján kereshető.";
     }
 
+    public bool IsMail => Entry.Type == DocumentType.Mail;
+    public bool IsClosed => Entry.Status == DocumentStatus.Closed;
+    public string No => Entry.Direction == DocumentDirection.In ? $"{Entry.No} · {Entry.Partner}" : Entry.No;
     public string Subject => Entry.Subject;
-    public string Partner => Entry.Partner;
-    public string Kind => Words.Letter(Entry.Kind);
-    public string Line => $"{Kind} · {Words.When(Entry.At)}";
-    public string Facts => $"{Entry.No}, {Words.When(Entry.At)}" + (Entry.DueAt == null ? "" : $"\nHatáridő: {Words.When(Entry.DueAt.Value)}") + (Entry.Attachments == "" ? "" : "\nMelléklet: " + Entry.Attachments);
-    public string From => Entry.Partner == Entry.Address ? Entry.Address : $"{Entry.Partner} <{Entry.Address}>";
+    public string Type => Words.Document(Entry.Type);
+    public string Status => Words.Status(Entry.Status) + (Entry.Holder == null ? "" : " · " + (Entry.Holder == Staff.Owner ? "nálad van" : Words.Name(Entry.Holder)));
+    public string Line => $"{Type} · {Words.When(Entry.At)}";
+    public string From => Entry.Direction == DocumentDirection.Out && Entry.Address != "" ? "Címzett: " + (Entry.Partner == Entry.Address ? Entry.Address : $"{Entry.Partner} <{Entry.Address}>")
+        : Entry.Address == "" ? (Entry.Direction == DocumentDirection.Out ? "Készítette: " + Words.Name(Entry.Partner) : "Küldő: " + Entry.Partner)
+        : Entry.Partner == Entry.Address ? Entry.Address : $"{Entry.Partner} <{Entry.Address}>";
     public string Summary => Entry.Summary;
-    public Uri Link => new Uri(Entry.Link);
+    public Uri? Link => Entry.Link == "" ? null : new Uri(Entry.Link);
+
+    public string Facts => $"{Entry.No}, {Type.ToLower()}, {Words.When(Entry.At)}\n{Status}"
+        + (Entry.DueAt == null ? "" : $"\nHatáridő: {Words.When(Entry.DueAt.Value)}")
+        + (Entry.Attachments == "" ? "" : "\nMelléklet: " + Entry.Attachments)
+        + (IsMail && Entry.ArchivePath == null ? "" : Entry.ArchivePath != null ? "\nIrattárban: " + Entry.ArchivePath : Entry.Path != null ? "\nA napi mappában: " + Path.GetFileName(Entry.Path) : "");
 }
 
-/// <summary>Brigi's book: the letters that matter, with a search over all of them.</summary>
+/// <summary>Brigi's book: everything that came in or went out, with a search over all of it.</summary>
 public partial class RegistryViewModel : ObservableObject
 {
     private readonly CompanyClient _client;
     private List<RegistryEntry> _entries = new List<RegistryEntry>();
+    private bool _isRefilling;
+    private string _taskKey = Guid.NewGuid().ToString("N");
 
-    [ObservableProperty] private List<LetterCard> _letters = new List<LetterCard>();
+    [ObservableProperty] private List<DocumentCard> _documents = new List<DocumentCard>();
     [ObservableProperty] private string _statement = "";
     [ObservableProperty] private string _hint = "";
     [ObservableProperty] private string _search = "";
-    [ObservableProperty] private Choice<LetterKind?> _kind;
+    [ObservableProperty] private Choice<(DocumentDirection?, DocumentType?)> _type;
+    [ObservableProperty] private Choice<DocumentStatus?> _status;
     [ObservableProperty] private string _message = "";
     [ObservableProperty] private Choice<LetterKind>? _sortedAs;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(GiveTaskCommand))]
+    private string _task = "";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasMailbox))]
     private MailStatus? _mail;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOpened))]
-    private LetterCard? _opened;
+    [NotifyPropertyChangedFor(nameof(HasOpened), nameof(IsIncoming), nameof(CanClose), nameof(CanReopen), nameof(FileText))]
+    private DocumentCard? _opened;
 
-    [ObservableProperty] private LetterCard? _selected;
+    [ObservableProperty] private DocumentCard? _selected;
 
     public RegistryViewModel(CompanyClient client)
     {
         _client = client;
-        _kind = Kinds[0];
+        _type = Types[0];
+        _status = Statuses[0];
     }
 
     public Person Keeper => Person.Of(Staff.Brigi);
     public bool HasOpened => Opened != null;
     public bool HasMailbox => Mail?.State == MailState.Connected;
+    public bool IsIncoming => Opened?.Entry.Direction == DocumentDirection.In;
+    public bool CanClose => Opened?.IsClosed == false;
+    public bool CanReopen => IsIncoming && !CanClose;
+    public string FileText => Opened?.Entry is { Path: null, ArchivePath: not null } ? "Előveszem az irattárból" : "Megmutatom a fájlt";
 
-    public List<Choice<LetterKind?>> Kinds { get; } = new List<Choice<LetterKind?>> { new Choice<LetterKind?>("Minden levél", null) }
-        .Concat(Enum.GetValues<LetterKind>().Where(k => k is not (LetterKind.Info or LetterKind.Ad)).Select(k => new Choice<LetterKind?>(Words.Letter(k), k))).ToList();
+    public List<Choice<(DocumentDirection?, DocumentType?)>> Types { get; } = new List<Choice<(DocumentDirection?, DocumentType?)>>
+    {
+        new Choice<(DocumentDirection?, DocumentType?)>("Minden irat", (null, null)),
+        new Choice<(DocumentDirection?, DocumentType?)>("Minden bejövő", (DocumentDirection.In, null)),
+        new Choice<(DocumentDirection?, DocumentType?)>(Words.Document(DocumentType.Mail), (null, DocumentType.Mail)),
+        new Choice<(DocumentDirection?, DocumentType?)>(Words.Document(DocumentType.File), (null, DocumentType.File)),
+        new Choice<(DocumentDirection?, DocumentType?)>(Words.Document(DocumentType.Outgoing), (DocumentDirection.Out, null)),
+    };
+
+    public List<Choice<DocumentStatus?>> Statuses { get; } = new List<Choice<DocumentStatus?>> { new Choice<DocumentStatus?>("Minden státusz", null) }
+        .Concat(Enum.GetValues<DocumentStatus>().Select(s => new Choice<DocumentStatus?>(Words.Status(s), s))).ToList();
 
     public List<Choice<LetterKind>> Sorts { get; } = Enum.GetValues<LetterKind>().Select(k => new Choice<LetterKind>(Words.Letter(k), k)).ToList();
 
     public async Task Update()
     {
-        List<RegistryEntry> _fresh = await _client.Registry(Search, Kind?.Value);
-        Statement = _fresh.Count == 0 ? "Nincs ilyen levél." : _fresh.Count == 200 ? "A legutóbbi 200 levél." : $"{_fresh.Count} levél.";
+        (DocumentDirection? _direction, DocumentType? _kind) = Type.Value;
+        (string, object, object) _asked = (Search, Type, Status);
+        List<RegistryEntry> _fresh = await _client.Registry(Search, null, _kind, Status.Value, _direction);
+        //The owner wants something else by now, that has its own update on the way
+        if (_asked != (Search, Type, Status)) return;
+        Statement = _fresh.Count == 0 ? "Nincs ilyen irat." : _fresh.Count == 200 ? "A legutóbbi 200 irat." : $"{_fresh.Count} irat.";
         Hint = HasMailbox ? Mail!.Checked == null ? "Most nézem át a postafiókodat." : $"{Mail.Address}, utoljára megnézve: {Words.When(Mail.Checked.Value)}"
             : "Nincs bekötve postafiók. A Beállításokban tudod megadni.";
         if (Mail?.Error is { } _error) Hint = _error;
-        if (_fresh.SequenceEqual(_entries)) return;
-
-        _entries = _fresh;
-        long? _id = Selected?.Entry.Id;
-        Letters = _fresh.Select(e => new LetterCard(e)).ToList();
-        Selected = Letters.FirstOrDefault(l => l.Entry.Id == _id);
-        if (_id != null && Selected != null) await _open(_id.Value);
+        if (!_fresh.SequenceEqual(_entries))
+        {
+            _entries = _fresh;
+            long? _id = Selected?.Entry.Id;
+            _isRefilling = true;
+            Documents = _fresh.Select(e => new DocumentCard(e)).ToList();
+            Selected = Documents.FirstOrDefault(l => l.Entry.Id == _id);
+            _isRefilling = false;
+            if (Selected == null) Opened = null;
+        }
+        //An answer that came late may have left an older state on the right
+        if (Selected != null && Opened?.Entry != Selected.Entry) await _open(Selected.Entry.Id);
     }
 
     /// <summary>Goes out without an answer to wait for, the letters show up with one of the next refreshes.</summary>
     [RelayCommand]
     private Task CheckMail() => _try(_client.CheckMail);
 
-    async partial void OnSearchChanged(string value) => await _try(Update);
-    async partial void OnKindChanged(Choice<LetterKind?> value) => await _try(Update);
-
-    async partial void OnSelectedChanged(LetterCard? oldValue, LetterCard? newValue)
+    /// <summary>Files from the owner's disk. The original stays where it was, we work with a copy.</summary>
+    public Task HandIn(IEnumerable<(string name, Func<Task<Stream>> open)> files) => _try(async () =>
     {
+        List<string> _said = new List<string>();
+        foreach ((string name, Func<Task<Stream>> open) in files)
+        {
+            using (Stream _stream = await open())
+            {
+                TakenFile _taken = await _client.HandIn(name, _stream);
+                _said.Add(_taken.IsNew ? $"{name} iktatva, a száma {_taken.No}." : $"{name} már megvan, a száma {_taken.No}.");
+            }
+        }
+        await Update();
+        return string.Join("\n", _said);
+    });
+
+    /// <summary>The folder where the file is now, null if it can't be had.</summary>
+    public async Task<string?> Fetch()
+    {
+        if (Opened == null) return null;
+        FetchedCopy? _copy = null;
+        await _try(async () =>
+        {
+            _copy = await _client.Fetch(Opened.Entry.Id);
+            return _copy.Problem ?? "Itt van: " + _copy.Path;
+        });
+        return _copy?.Path;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanGiveTask))]
+    private Task GiveTask() => _change(async id =>
+    {
+        await _client.GiveTask(id, new DocumentTask(_taskKey, Task.Trim()));
+        _taskKey = Guid.NewGuid().ToString("N");
+        Task = "";
+    });
+
+    private bool CanGiveTask() => !string.IsNullOrWhiteSpace(Task);
+
+    [RelayCommand]
+    private Task Close() => _change(_client.CloseDocument);
+
+    [RelayCommand]
+    private Task Reopen() => _change(_client.ReopenDocument);
+
+    async partial void OnSearchChanged(string value) => await _try(Update);
+    async partial void OnTypeChanged(Choice<(DocumentDirection?, DocumentType?)> value) => await _try(Update);
+    async partial void OnStatusChanged(Choice<DocumentStatus?> value) => await _try(Update);
+
+    async partial void OnSelectedChanged(DocumentCard? oldValue, DocumentCard? newValue)
+    {
+        //The list drops its selection for a moment, what's half typed on the right has to survive that
+        if (_isRefilling) return;
         if (newValue == null) Opened = null;
-        else if (newValue.Entry.Id != Opened?.Entry.Id) await _try(() => _open(newValue.Entry.Id));
+        else if (newValue.Entry.Id != Opened?.Entry.Id)
+        {
+            Task = "";
+            await _try(() => _open(newValue.Entry.Id));
+        }
     }
 
     async partial void OnSortedAsChanged(Choice<LetterKind>? value)
     {
-        if (value == null || Opened == null || Opened.Entry.Kind == value.Value) return;
-        await _try(async () =>
-        {
-            await _client.SetLetterKind(Opened.Entry.Id, value.Value);
-            await Update();
-        });
+        if (value == null || Opened == null || !Opened.IsMail || Opened.Entry.Kind == value.Value) return;
+        await _change(id => _client.SetLetterKind(id, value.Value));
     }
 
-    public Task<byte[]> File() => _client.LetterFile(Opened!.Entry.Id);
+    private Task _change(Func<long, Task> step) => _try(async () =>
+    {
+        if (Opened == null) return;
+        await step(Opened.Entry.Id);
+        await Update();
+    });
 
     private async Task _open(long id)
     {
-        Letter? _letter = await _client.Letter(id);
-        if (_letter == null || Selected?.Entry.Id != id) return;
-        Opened = new LetterCard(_letter.Entry, _letter.Text);
-        SortedAs = Sorts.FirstOrDefault(k => k.Value == _letter.Entry.Kind);
+        Document? _document = await _client.Document(id);
+        if (_document == null || Selected?.Entry.Id != id) return;
+        Opened = new DocumentCard(_document.Entry, _document.Text);
+        SortedAs = Sorts.FirstOrDefault(k => k.Value == _document.Entry.Kind);
     }
 
-    private async Task _try(Func<Task> step)
+    private Task _try(Func<Task> step) => _try(async () =>
+    {
+        await step();
+        return "";
+    });
+
+    private async Task _try(Func<Task<string>> step)
     {
         try
         {
-            await step();
-            Message = "";
+            Message = await step();
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             Message = "Nem sikerült, a háttérprogram nem válaszol.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Message = "Nem tudtam megnyitni a fájlt: " + ex.Message;
         }
     }
 }

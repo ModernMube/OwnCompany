@@ -57,6 +57,119 @@ public class AppTests
     });
 
     [Fact]
+    public Task Memory_can_be_read_and_edited() => _run(async (office, window, main) =>
+    {
+        Worker.Storage.MemoryStore _memory = new Worker.Storage.MemoryStore(office.Db);
+        _memory.Add(new MemoryEdit(MemoryLevel.LongTerm, MemoryEntry.Global, MemoryKind.Fact, "Kiss Péter az asztalos, a polcokat ő csinálja."), Staff.Szintia, false);
+        _memory.Add(new MemoryEdit(MemoryLevel.ShortTerm, Staff.Brigi, MemoryKind.Fact, "Januárban zárva a műhely."), Staff.Szintia, false);
+        await office.StartWorker();
+        await _until(main, () => !main.IsOffline && main.Office.Statement != "", "worker");
+        _click(window, "Memória");
+        await _until(main, () => main.Memory.Entries.Count == 2, "memories");
+        _shoot(window, "memoria-ures");
+
+        _click(window, "Új bejegyzés");
+        main.Memory.Level = main.Memory.Levels[0];
+        main.Memory.Text = "Árat ne írjatok levélbe.";
+        _click(window, "Mentés");
+        await _until(main, () => main.Memory.Entries.Count == 3 && !main.Memory.IsNew, "a rule");
+        Assert.Equal((MemoryLevel.Core, MemoryKind.Rule), (main.Memory.Opened!.Level, main.Memory.Opened.Kind));
+        main.Memory.Text = "Árat csak kérésre írjatok.";
+        await _until(main, () => true, "refresh");
+        Assert.Equal("Árat csak kérésre írjatok.", main.Memory.Text);
+        _click(window, "Mentés");
+        await _until(main, () => main.Memory.Older.Count == 1, "older version");
+        _shoot(window, "memoria-szabaly");
+        main.Memory.Text = "A jelszó: almafa";
+        _click(window, "Mentés");
+        await _until(main, () => main.Memory.Message.StartsWith("Ebben jelszó"), "refusal");
+        Assert.Equal("A jelszó: almafa", main.Memory.Text);
+
+        main.Memory.Search = "muhely";
+        Assert.Single(main.Memory.Entries);
+        main.Memory.Selected = main.Memory.Entries[0];
+        _click(window, "Maradjon meg végleg");
+        await _until(main, () => main.Memory.Opened?.Level == MemoryLevel.LongTerm, "kept");
+        _click(window, "Elfelejtjük");
+        _shoot(window, "memoria-torles");
+        _click(window, "Igen");
+        await _until(main, () => main.Memory.IsArchived, "forgotten");
+        Assert.Empty(main.Memory.Entries);
+        main.Memory.Shelf = main.Memory.Shelves.Last();
+        Assert.Single(main.Memory.Entries);
+        _click(window, "Visszahozom");
+        await _until(main, () => !main.Memory.IsArchived, "back again");
+        main.Memory.Search = "";
+        main.Memory.Shelf = main.Memory.Shelves[0];
+        _click(window, "Stílus tanulása");
+        _shoot(window, "memoria-stilus");
+        _click(window, "Tanuljon a leveleimből");
+        await _until(main, () => main.Memory.Message.StartsWith("Ehhez a Gmail"), "needs mail");
+    });
+
+    [Fact]
+    public Task Letter_is_corrected_and_sent_from_the_office() => _run(async (office, window, main) =>
+    {
+        office.ConnectGmail(true, true);
+        office.Gmail.Receive("a1", "Kiss Éva <eva@example.com>", "Bemutató a műhelyben", "Kedves Béla!\n\nSzívesen megnézném az új gépeket. Mikor lenne jó?\n\nÉva");
+        office.Claude.BrigiScript.Enqueue(FakeClaude.Says("1 | reply | - | Időpontot kér a műhely megnézésére."));
+        await office.StartWorker();
+        await _until(main, () => main.Office.IsFreshMail, "letter");
+        _click(window, "Megírom magam");
+        await _until(main, () => main.Office.IsWriting, "empty sheet");
+        Assert.Equal(("eva@example.com", "Re: Bemutató a műhelyben", ""), (main.Office.To, main.Office.Subject, main.Office.Body));
+
+        office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "letter", text = "Kedves Éva!\n\nGyere [nap] délután, négytől nyitva áll az ajtó.\n\nÜdv,\nBéla\n\nHiányzik: melyik nap jó" }));
+        office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+        _type(window, "Mit javítsanak rajta?", "Mégis ti írjátok meg");
+        _click(window, "Visszaadom javításra");
+        await _until(main, () => main.Office.Body.Contains("[nap]"), "draft");
+        Assert.StartsWith("Hiányzik: melyik nap jó", main.Office.LetterNote);
+        Assert.Contains("[nap]", main.Office.SendQuestion);
+        window.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.IsEffectivelyVisible && s.Extent.Height > s.Viewport.Height).ScrollToEnd();
+        _shoot(window, "level");
+
+        //Half-written text survives a refresh and a look at something else
+        main.Office.Body = "Kedves Éva!\n\nGyere pénteken!\n\nBéla";
+        main.Office.To = "mas@example.com";
+        office.Work.Add(new NewWork("Másik", "", "office", "x") { Status = WorkStatus.InOffice, Assignee = Staff.Adam });
+        await _until(main, () => main.Office.Waiting.Count == 2, "another one");
+        Assert.Equal("Kedves Éva!\n\nGyere pénteken!\n\nBéla", main.Office.Body);
+        Assert.Contains("A címzett nem az, aki a levelet írta", main.Office.LetterNote);
+        main.Office.Selected = main.Office.Waiting.Single(w => w.Title == "Másik");
+        await _until(main, () => !main.Office.IsLetter, "the other one");
+        main.Office.Selected = main.Office.Waiting.Single(w => w.Title != "Másik");
+        await _until(main, () => main.Office.IsLetter, "back");
+        Assert.Equal(("mas@example.com", "Kedves Éva!\n\nGyere pénteken!\n\nBéla"), (main.Office.To, main.Office.Body));
+
+        main.Office.To = "eva@";
+        _click(window, "Elküldöm");
+        _shoot(window, "level-kuldes");
+        _click(window, "Igen, elküldöm");
+        await _until(main, () => main.Office.Message.StartsWith("A címzett nem jó"), "wrong address");
+        Assert.Equal("eva@", main.Office.To);
+        main.Office.To = "eva@example.com";
+        office.Gmail.Trouble = "refuse";
+        await main.Office.SendLetterCommand.ExecuteAsync(null);
+        await _until(main, () => main.Office.LetterError != "", "refused");
+        _shoot(window, "level-hiba");
+        office.Gmail.Trouble = "";
+        await main.Office.SendLetterCommand.ExecuteAsync(null);
+        await _until(main, () => main.Office.Waiting.Count == 1, "sent");
+        Assert.Contains("eva@example.com", System.Text.Encoding.UTF8.GetString(office.Gmail.Sent.Single().raw));
+        _click(window, "Iktató");
+        await _until(main, () => main.Registry.Documents.Count == 2, "both in the book");
+        main.Registry.Selected = main.Registry.Documents.Single(d => d.Entry.Direction == DocumentDirection.Out);
+        await _until(main, () => main.Registry.HasOpened, "the sent one");
+        _shoot(window, "level-iktato");
+        _click(window, "Beállítások");
+        await _until(main, () => main.Setup.IsGmailReady, "setup");
+        window.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.IsEffectivelyVisible).ScrollToEnd();
+        _shoot(window, "level-beallitas");
+        await _until(main, () => !main.OpenSetupCommand.IsRunning, "last refresh");
+    });
+
+    [Fact]
     public Task Workspace_filters_and_edits() => _run(async (office, window, main) =>
     {
         await office.StartWorker();
@@ -150,6 +263,14 @@ public class AppTests
         office.Telegram.Write(Office.Owner, "/start " + main.Setup.PairCode);
         await _until(main, () => main.Setup.IsBotReady, "paired");
         _shoot(window, "beallitas-5");
+        window.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.IsEffectivelyVisible).ScrollToEnd();
+        _type(window, "A NAS IP-címe, például 192.168.1.10", "8.8.8.8");
+        _type(window, "A megosztott mappa neve", "ceg");
+        _type(window, "Felhasználónév", "iroda");
+        _type(window, "Jelszó", "jelszo");
+        _click(window, "Kapcsolat próbája");
+        await _until(main, () => main.Setup.NasError != "", "refused address");
+        _shoot(window, "nas");
 
         _click(window, "Kezdhetjük");
         await _until(main, () => main.IsWorking, "office");
@@ -262,6 +383,7 @@ public class AppTests
         window.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.IsEffectivelyVisible).ScrollToEnd();
         _shoot(window, "gmail-1");
         await main.Setup.TakeGoogleClient(FakeGmail.ClientFile);
+        await _until(main, () => main.Setup.CanOpenGmail, "client taken");
         _click(window, "Bejelentkezem a Google-fiókomba");
         await _until(main, () => main.Setup.GmailPage != null, "Google's page");
         _shoot(window, "gmail-2");
@@ -275,41 +397,62 @@ public class AppTests
         window.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.IsEffectivelyVisible).ScrollToEnd();
         _shoot(window, "gmail-3");
         _click(window, "Kezdjük Telegram nélkül");
-        await _until(main, () => main.Office.Waiting.Count == 2 && main.Office.HasLetter, "letters in the office");
+        await _until(main, () => main.Office.Waiting.Count == 2 && main.Office.HasDocument, "letters in the office");
         _shoot(window, "iroda-level");
 
+        await main.Registry.HandIn(new (string, Func<Task<Stream>>)[] { ("bérleti szerződés.txt", () => Task.FromResult<Stream>(new MemoryStream("Bérleti szerződés, amely létrejött a felek között."u8.ToArray()))) });
+        Assert.Contains("iktatva, a száma B-", main.Registry.Message);
+        office.Claude.BrigiScript.Enqueue(FakeClaude.Says("3 | task | - | Bérleti szerződés, aláírásra vár."));
+        await _until(main, () => main.Office.Waiting.Count == 3, "the file in the office");
+        main.Office.Selected = main.Office.Waiting.Single(c => c.Title.StartsWith("Dokumentum"));
+        await _until(main, () => main.Office.HasDocument && !main.Office.IsMail, "file shown");
+        _shoot(window, "iroda-fajl");
+
         main.Office.Selected = main.Office.Waiting.Single(c => c.Title.Contains("Időpont"));
-        await _until(main, () => main.Office.Letter?.Subject == "Időpont a bemutatóra", "the right letter");
+        await _until(main, () => main.Office.Document?.Subject == "Időpont a bemutatóra", "the right letter");
         long _task = main.Office.Selected.Item.Id;
         office.Claude.VeronikaScript.Enqueue(FakeClaude.Says("Kedves Éva!\n\nA szerda délután tökéletes.\n\nÜdv,\nBéla"));
         office.Claude.AdamScript.Enqueue(FakeClaude.Calls("work_assign", new { assignee = "veronika", title = "Válasz Évának", details = "Írj választ, a szerda jó" }));
         office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
-        _type(window, "Mi legyen a válaszban? Üresen is hagyhatod", "Szerda jó");
+        _type(window, "Mit csináljanak vele, vagy mi legyen a válaszban?", "Szerda jó");
         _click(window, "Vázlatot kérek");
         await _until(main, () => office.Work.Subtasks(_task).Any(w => w.Status == WorkStatus.Closed), "draft");
         long _sub = office.Work.Subtasks(_task).Single().Id;
         office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "result", result_of = _sub.ToString() }));
         office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
-        await _until(main, () => office.Work.Get(_task)!.OfficeKind == OfficeItemKind.Result, "draft in the office");
+        await _until(main, () => main.Office.Waiting.Any(c => c.Item.Id == _task && c.Item.OfficeKind == OfficeItemKind.Result), "draft in the office");
         main.Office.Selected = main.Office.Waiting.Single(c => c.Item.Id == _task);
         await _until(main, () => main.Office.IsResult && main.Office.FileText.Contains("tökéletes"), "draft shown");
         _shoot(window, "iroda-vazlat");
 
         _click(window, "Iktató");
-        await _until(main, () => main.Registry.Letters.Count == 2, "registry");
+        await _until(main, () => main.Registry.Documents.Count == 3, "registry");
         Assert.False(main.IsInOffice || main.IsInWorkspace);
         _shoot(window, "iktato-ures");
         main.Registry.Search = "idopont";
-        await _until(main, () => main.Registry.Letters.Count == 1, "search without accents");
-        main.Registry.Selected = main.Registry.Letters[0];
+        await _until(main, () => main.Registry.Documents.Count == 1, "search without accents");
+        main.Registry.Selected = main.Registry.Documents[0];
         await _until(main, () => main.Registry.HasOpened, "opened letter");
         main.Registry.Search = "";
-        await _until(main, () => main.Registry.Letters.Count == 2, "all again");
+        await _until(main, () => main.Registry.Documents.Count == 3, "all again");
         _shoot(window, "iktato");
+        main.Registry.Type = main.Registry.Types.Single(t => t.Value.Item2 == DocumentType.File);
+        await _until(main, () => main.Registry.Documents.Count == 1, "only files");
+        main.Registry.Selected = main.Registry.Documents[0];
+        await _until(main, () => main.Registry.Opened?.IsMail == false, "opened file");
+        _shoot(window, "iktato-fajl");
+        _type(window, "Mit csináljanak vele?", "Még gondolkodom");
+        main.Registry.Type = main.Registry.Types[0];
+        await _until(main, () => main.Registry.Documents.Count == 3, "longer list");
+        Assert.Equal(("Még gondolkodom", false), (main.Registry.Task, main.Registry.Opened!.IsMail));
+        _click(window, "Lezárom");
+        await _until(main, () => main.Registry.CanReopen, "closed");
+        main.Registry.Selected = main.Registry.Documents.Single(d => d.Subject.Contains("Időpont"));
+        await _until(main, () => main.Registry.Opened?.IsMail == true, "the letter again");
         main.Registry.SortedAs = main.Registry.Sorts.Single(k => k.Value == LetterKind.Info);
         await _until(main, () => office.Work.Get(_task)!.Status == WorkStatus.Rejected, "taken off the desk");
-        await _until(main, () => main.Registry.Letters.Count == 1 && !main.Registry.HasOpened, "taken out of the list");
-        main.Registry.Selected = main.Registry.Letters[0];
+        await _until(main, () => main.Registry.Documents.Count == 2 && !main.Registry.HasOpened, "taken out of the list");
+        main.Registry.Selected = main.Registry.Documents[0];
         await _until(main, () => main.Registry.HasOpened, "the other letter");
         Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
         window.Width = 920;
@@ -430,6 +573,8 @@ public class AppTests
         Dispatcher.UIThread.RunJobs();
         Button _button = window.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && which(b));
         Assert.True(_button.IsEffectivelyEnabled);
+        _button.BringIntoView();
+        Dispatcher.UIThread.RunJobs();
         Point _at = _button.TranslatePoint(new Point(_button.Bounds.Width / 2, _button.Bounds.Height / 2), window)!.Value;
         window.MouseDown(_at, MouseButton.Left);
         window.MouseUp(_at, MouseButton.Left);

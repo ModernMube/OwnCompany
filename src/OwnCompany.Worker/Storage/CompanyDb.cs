@@ -82,15 +82,86 @@ public class CompanyDb : Db
             Account TEXT NOT NULL,
             Text TEXT NOT NULL,
             BagId INTEGER REFERENCES WorkItems(Id),
-            ByOwner INTEGER NOT NULL DEFAULT 0);
+            ByOwner INTEGER NOT NULL DEFAULT 0,
+            Type TEXT NOT NULL DEFAULT 'Mail',
+            Status TEXT NOT NULL DEFAULT 'Waiting',
+            ClosedAt TEXT,
+            Path TEXT,
+            ArchivePath TEXT);
         CREATE INDEX IF NOT EXISTS IX_Registry_Bag ON Registry(BagId);
         CREATE INDEX IF NOT EXISTS IX_Registry_Address ON Registry(Address);
         CREATE VIRTUAL TABLE IF NOT EXISTS RegistryIndex USING fts5(No, Partner, Address, Subject, Summary, Text, tokenize='unicode61 remove_diacritics 2');
+
+        CREATE TABLE IF NOT EXISTS Letters(
+            Id INTEGER PRIMARY KEY AUTOINCREMENT,
+            WorkItemId INTEGER NOT NULL REFERENCES WorkItems(Id),
+            Recipient TEXT NOT NULL,
+            Subject TEXT NOT NULL,
+            Body TEXT NOT NULL,
+            Missing TEXT NOT NULL,
+            AnswerTo TEXT,
+            State TEXT NOT NULL,
+            Account TEXT,
+            Hash TEXT,
+            ApprovedAt TEXT,
+            RegistryId INTEGER REFERENCES Registry(Id),
+            Raw BLOB,
+            MailId TEXT,
+            Error TEXT);
+        CREATE UNIQUE INDEX IF NOT EXISTS IX_Letters_Open ON Letters(WorkItemId) WHERE State<>'Sent';
+        CREATE TRIGGER IF NOT EXISTS Letters_Sealed BEFORE UPDATE OF Recipient, Subject, Body, AnswerTo, Account, Hash ON Letters
+            WHEN OLD.State IN ('Approved', 'Sending', 'Sent') BEGIN SELECT RAISE(ABORT, 'an approved letter can not be changed'); END;
+        CREATE TRIGGER IF NOT EXISTS Letters_OnTheWay BEFORE UPDATE OF Status ON WorkItems
+            WHEN EXISTS (SELECT 1 FROM Letters WHERE WorkItemId=OLD.Id AND State IN ('Approved', 'Sending')) BEGIN SELECT RAISE(IGNORE); END;
+        CREATE TRIGGER IF NOT EXISTS Letters_NeverSent AFTER UPDATE OF Status ON WorkItems WHEN NEW.Status IN ('Closed', 'Rejected')
+        BEGIN
+            UPDATE Registry SET Status='Closed', ClosedAt=strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), Summary='Nem ment ki.'
+            WHERE Status<>'Closed' AND Id IN (SELECT RegistryId FROM Letters WHERE WorkItemId=NEW.Id AND State<>'Sent');
+        END;
+
+        CREATE TABLE IF NOT EXISTS Memory(
+            Id INTEGER PRIMARY KEY AUTOINCREMENT,
+            Level TEXT NOT NULL,
+            Scope TEXT NOT NULL,
+            Kind TEXT NOT NULL,
+            Text TEXT NOT NULL,
+            Author TEXT NOT NULL,
+            Created TEXT NOT NULL,
+            ExpiresAt TEXT,
+            Replaces INTEGER,
+            ArchivedAt TEXT);
+        CREATE UNIQUE INDEX IF NOT EXISTS IX_Memory_Guide ON Memory(Scope) WHERE Kind='Guide' AND ArchivedAt IS NULL;
+        CREATE TABLE IF NOT EXISTS MemoryUses(
+            MemoryId INTEGER NOT NULL,
+            WorkItemId INTEGER NOT NULL,
+            At TEXT NOT NULL,
+            PRIMARY KEY(MemoryId, WorkItemId));
+        CREATE VIRTUAL TABLE IF NOT EXISTS MemoryIndex USING fts5(Text, tokenize='unicode61 remove_diacritics 2');
+        CREATE TRIGGER IF NOT EXISTS Memory_Added AFTER INSERT ON Memory BEGIN INSERT INTO MemoryIndex(rowid, Text) VALUES(NEW.Id, NEW.Text); END;
+        CREATE TRIGGER IF NOT EXISTS Memory_Gone AFTER DELETE ON Memory BEGIN DELETE FROM MemoryIndex WHERE rowid=OLD.Id; END;
+        CREATE TRIGGER IF NOT EXISTS Memory_NoRewrite BEFORE UPDATE OF Text, Scope, Kind, Author, Created, Replaces ON Memory
+            BEGIN SELECT RAISE(ABORT, 'memories can not be rewritten, only replaced'); END;
+        CREATE TRIGGER IF NOT EXISTS Memory_OnlyUp BEFORE UPDATE OF Level ON Memory WHEN NOT (OLD.Level='ShortTerm' AND NEW.Level='LongTerm')
+            BEGIN SELECT RAISE(ABORT, 'a memory can only go from short to long term'); END;
+        CREATE TRIGGER IF NOT EXISTS Memory_NoDelete BEFORE DELETE ON Memory WHEN OLD.Level='Core' OR OLD.ArchivedAt IS NULL
+            BEGIN SELECT RAISE(ABORT, 'only archived memories can be deleted, and rules never'); END;
 
         CREATE TABLE IF NOT EXISTS LeftOut(
             MailId TEXT PRIMARY KEY,
             Account TEXT NOT NULL,
             At TEXT NOT NULL);
+
+        CREATE TABLE IF NOT EXISTS Copies(
+            Id INTEGER PRIMARY KEY AUTOINCREMENT,
+            RegistryId INTEGER NOT NULL REFERENCES Registry(Id),
+            Path TEXT NOT NULL,
+            Hash TEXT NOT NULL,
+            At TEXT NOT NULL,
+            WorkItemId INTEGER REFERENCES WorkItems(Id));
+
+        CREATE TABLE IF NOT EXISTS CalendarEvents(
+            WorkItemId INTEGER PRIMARY KEY REFERENCES WorkItems(Id),
+            State TEXT NOT NULL);
 
         CREATE TABLE IF NOT EXISTS Audit(
             Id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -103,17 +174,51 @@ public class CompanyDb : Db
         CREATE TRIGGER IF NOT EXISTS Audit_NoDelete BEFORE DELETE ON Audit BEGIN SELECT RAISE(ABORT, 'audit is append only'); END;
         """;
 
+    /// <summary>
+    /// A document goes where its tasks go: any work on it makes it Processing, the end of the last one closes it. In the office
+    /// it keeps what it had, so a fresh one stays Waiting until the owner says something.
+    /// </summary>
+    private const string _follow = """
+        BEGIN
+            UPDATE Registry SET Status='Closed', ClosedAt=strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE No=NEW.RegistryNo AND Status<>'Closed' AND NEW.Status IN ('Closed', 'Rejected')
+            AND NOT EXISTS (SELECT 1 FROM WorkItems WHERE RegistryNo=NEW.RegistryNo AND Status NOT IN ('Closed', 'Rejected'));
+            UPDATE Registry SET ClosedAt=NULL, Status=CASE WHEN NEW.Status<>'InOffice' THEN 'Processing' WHEN Status='Closed' THEN 'Waiting' ELSE Status END
+            WHERE No=NEW.RegistryNo AND NEW.Status NOT IN ('Closed', 'Rejected');
+        END;
+        """;
+
     public CompanyDb(WorkerOptions options) : base(Path.Combine(options.DataFolder, "company.db"), _schema)
     {
-        _addColumn("StartAt", "TEXT");
-        _addColumn("Urgent", "INTEGER NOT NULL DEFAULT 0");
-        _addColumn("Postponed", "INTEGER NOT NULL DEFAULT 0");
-        _addColumn("Careful", "INTEGER NOT NULL DEFAULT 0");
+        _addColumn("WorkItems", "StartAt", "TEXT");
+        _addColumn("WorkItems", "Urgent", "INTEGER NOT NULL DEFAULT 0");
+        _addColumn("WorkItems", "Postponed", "INTEGER NOT NULL DEFAULT 0");
+        _addColumn("WorkItems", "Careful", "INTEGER NOT NULL DEFAULT 0");
+        if (Count("SELECT COUNT(*) FROM pragma_table_info('Registry') WHERE name='Status'") == 0) _takeOverLetters(Path.Combine(options.DataFolder, "documents") + Path.DirectorySeparatorChar);
+        Exec("CREATE INDEX IF NOT EXISTS IX_WorkItems_Registry ON WorkItems(RegistryNo);"
+            + "CREATE TRIGGER IF NOT EXISTS Registry_NewWork AFTER INSERT ON WorkItems WHEN NEW.RegistryNo IS NOT NULL " + _follow
+            + "CREATE TRIGGER IF NOT EXISTS Registry_WorkMoved AFTER UPDATE OF Status ON WorkItems WHEN NEW.RegistryNo IS NOT NULL " + _follow);
     }
 
-    private void _addColumn(string name, string type)
+    /// <summary>The book used to hold only letters, without a status. Their numbers stay, the status comes from their tasks.</summary>
+    private void _takeOverLetters(string folder) => Exec("""
+        ALTER TABLE Registry ADD COLUMN Type TEXT NOT NULL DEFAULT 'Mail';
+        ALTER TABLE Registry ADD COLUMN Status TEXT NOT NULL DEFAULT 'Waiting';
+        ALTER TABLE Registry ADD COLUMN ClosedAt TEXT;
+        ALTER TABLE Registry ADD COLUMN Path TEXT;
+        ALTER TABLE Registry ADD COLUMN ArchivePath TEXT;
+        UPDATE Registry SET Path=$folder || MailId || '.eml', Status=CASE
+            WHEN Kind IS NULL THEN 'Waiting'
+            WHEN Kind IN ('Info', 'Ad') OR NOT EXISTS (SELECT 1 FROM WorkItems w WHERE w.RegistryNo=Registry.No AND w.Status NOT IN ('Closed', 'Rejected')) THEN 'Closed'
+            WHEN EXISTS (SELECT 1 FROM WorkItems w WHERE w.Id=Registry.WorkItemId AND w.Status='InOffice'
+                AND NOT EXISTS (SELECT 1 FROM Notes n WHERE n.WorkItemId=w.Id AND n.Author='owner')) THEN 'Waiting'
+            ELSE 'Processing' END;
+        UPDATE Registry SET ClosedAt=$now WHERE Status='Closed';
+        """, ("$folder", folder), ("$now", DateTime.UtcNow));
+
+    private void _addColumn(string table, string name, string type)
     {
-        if (Count("SELECT COUNT(*) FROM pragma_table_info('WorkItems') WHERE name=$name", ("$name", name)) == 0)
-            Exec($"ALTER TABLE WorkItems ADD COLUMN {name} {type}");
+        if (Count($"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name=$name", ("$name", name)) == 0)
+            Exec($"ALTER TABLE {table} ADD COLUMN {name} {type}");
     }
 }

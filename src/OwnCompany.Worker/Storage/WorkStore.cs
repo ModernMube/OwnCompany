@@ -25,6 +25,7 @@ public record NewWork(string Title, string Details, string SourceType, string So
 public class WorkStore
 {
     private const int _maxDepth = 3;
+    private const int _approvalHours = 72;
     private const string _columns = "Id, ParentId, Title, Details, SourceType, SourceRef, Assignee, Status, OfficeKind, Created, DueAt, Schedule, RegistryNo, Attempts, StartAt, Urgent, Postponed, Careful";
     private const string _open = "Status NOT IN ('Closed', 'Rejected')";
     private const string _queued = "CASE WHEN Assignee IN ('adam', 'szintia') THEN 'New' ELSE 'Assigned' END";
@@ -46,12 +47,9 @@ public class WorkStore
 
     public long FinishedBy(string agent) => _db.Count("SELECT COUNT(*) FROM WorkItems WHERE Status='Closed' AND Assignee=$agent", ("$agent", agent));
 
-    public List<WorkItem> Subtasks(long id)
-        => _db.Query($"SELECT {_columns} FROM WorkItems WHERE ParentId=$id ORDER BY Id", _read, ("$id", id));
+    public List<WorkItem> Subtasks(long id) => _db.InTransaction(s => SubtasksIn(s, id));
 
-    public List<WorkNote> Notes(long id)
-        => _db.Query("SELECT Id, WorkItemId, Author, Text, At FROM Notes WHERE WorkItemId=$id ORDER BY Id",
-            r => new WorkNote(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetString(3), Core.Db.ReadUtc(r, 4)), ("$id", id));
+    public List<WorkNote> Notes(long id) => _db.InTransaction(s => NotesIn(s, id));
 
     /// <summary>Takes the next waiting task of this agent, urgent ones first. With tightUntil set, only what can't wait until then.</summary>
     public WorkItem? TakeNext(string agent, DateTime? tightUntil = null)
@@ -137,22 +135,45 @@ public class WorkStore
     public bool ToOffice(long id, OfficeItemKind kind, string author, string text)
         => _db.InTransaction(s => _toOffice(s, id, kind, author, text));
 
-    public bool Accept(long id)
-        => _db.InTransaction(s =>
+    internal static bool ToOfficeIn(DbSession s, long id, OfficeItemKind kind, string author, string text) => _toOffice(s, id, kind, author, text);
+
+    /// <summary>The letter went out. If the one it answers is still waiting on the desk as another task, that's done too.</summary>
+    internal static void CloseSent(DbSession s, long id, string? answered)
+    {
+        if (_leave(s, id, WorkStatus.InOffice, WorkStatus.Closed)) _dropReminder(s, id);
+        foreach (long _other in s.Query("SELECT w.Id FROM WorkItems w JOIN Registry r ON r.WorkItemId=w.Id WHERE r.No=$no AND w.Status='InOffice'", r => r.GetInt64(0), ("$no", answered)))
         {
-            if (!_leave(s, id, WorkStatus.InOffice, WorkStatus.Closed)) return false;
-            _dropReminder(s, id);
-            return true;
-        });
+            if (_leave(s, _other, WorkStatus.InOffice, WorkStatus.Closed)) _dropReminder(s, _other);
+        }
+    }
+
+    /// <summary>An approval that's been waiting for three days gets a word on Telegram.</summary>
+    internal static void RemindOfApproval(DbSession s, long id)
+    {
+        _dropAsking(s, id);
+        DateTime _when = DateTime.UtcNow.AddHours(_approvalHours);
+        _add(s, new NewWork(string.Format(Texts.ApprovalWaits, _get(s, id)!.Title, id), "", "reminder", $"ask:{id}:{_when:yyyyMMddHHmmssfff}") { Status = WorkStatus.Scheduled, DueAt = _when });
+    }
+
+    /// <summary>Goes through Registry.Accept, an accepted result is a document too.</summary>
+    internal static bool Accept(DbSession s, long id)
+    {
+        if (!_leave(s, id, WorkStatus.InOffice, WorkStatus.Closed)) return false;
+        _dropReminder(s, id);
+        return true;
+    }
 
     /// <summary>The owner's answer. Whoever put the task in the office gets it back with a clean slate.</summary>
-    public bool Answer(long id, string text)
-        => _db.InTransaction(s =>
-        {
-            if (s.Exec("UPDATE WorkItems SET Status='New', OfficeKind=NULL, Attempts=0 WHERE Id=$id AND Status='InOffice'", ("$id", id)) == 0) return false;
-            _note(s, id, Staff.Owner, text);
-            return true;
-        });
+    public bool Answer(long id, string text) => _db.InTransaction(s => AnswerIn(s, id, text));
+
+    /// <summary>What to do with a changed copy is for the program to carry out, there's nobody to answer.</summary>
+    internal static bool AnswerIn(DbSession s, long id, string text)
+    {
+        if (s.Exec("UPDATE WorkItems SET Status='New', OfficeKind=NULL, Attempts=0 WHERE Id=$id AND Status='InOffice' AND SourceType<>'copy'", ("$id", id)) == 0) return false;
+        _dropAsking(s, id);
+        _note(s, id, Staff.Owner, text);
+        return true;
+    }
 
     /// <summary>Throws the task away with everything under it. A result that arrives later is ignored.</summary>
     public bool Cancel(long id)
@@ -169,24 +190,29 @@ public class WorkStore
         });
 
     /// <summary>Not while somebody is working on it, they wouldn't see the change. Urgency counts for the whole job, parts included.</summary>
-    public bool Edit(long id, WorkEdit edit)
-        => _db.InTransaction(s =>
-        {
-            if (s.Exec("""
+    public bool Edit(long id, WorkEdit edit) => _db.InTransaction(s => EditIn(s, id, edit));
+
+    internal static bool EditIn(DbSession s, long id, WorkEdit edit)
+    {
+        if (s.Exec("""
             UPDATE WorkItems SET Title=$title, Details=$details, DueAt=$due,
                 StartAt=CASE WHEN Status='Scheduled' THEN COALESCE($start, StartAt) ELSE StartAt END
             WHERE Id=$id AND Status IN ('New', 'Assigned', 'Scheduled', 'InOffice')
             """, ("$title", edit.Title), ("$details", edit.Details), ("$due", edit.DueAt), ("$start", edit.StartAt), ("$id", id)) == 0) return false;
-            s.Exec($"""
-                WITH RECURSIVE Up(Id, ParentId) AS (
-                    SELECT Id, ParentId FROM WorkItems WHERE Id=$id
-                    UNION ALL SELECT w.Id, w.ParentId FROM WorkItems w JOIN Up u ON w.Id=u.ParentId),
-                Down(Id) AS (SELECT $id UNION SELECT w.Id FROM WorkItems w JOIN Down d ON w.ParentId=d.Id)
-                UPDATE WorkItems SET Urgent=$urgent WHERE {_open} AND (Id IN (SELECT Id FROM Up) OR Id IN (SELECT Id FROM Down))
-                """, ("$id", id), ("$urgent", edit.IsUrgent));
-            if (_get(s, id) is { SourceType: "gmail", RegistryNo: not null } _letter) _remind(s, _letter);
-            return true;
-        });
+        s.Exec($"""
+            WITH RECURSIVE Up(Id, ParentId) AS (
+                SELECT Id, ParentId FROM WorkItems WHERE Id=$id
+                UNION ALL SELECT w.Id, w.ParentId FROM WorkItems w JOIN Up u ON w.Id=u.ParentId),
+            Down(Id) AS (SELECT $id UNION SELECT w.Id FROM WorkItems w JOIN Down d ON w.ParentId=d.Id)
+            UPDATE WorkItems SET Urgent=$urgent WHERE {_open} AND (Id IN (SELECT Id FROM Up) OR Id IN (SELECT Id FROM Down))
+            """, ("$id", id), ("$urgent", edit.IsUrgent));
+        if (_get(s, id) is { SourceType: "gmail" or "file", RegistryNo: not null } _document)
+        {
+            s.Exec("UPDATE Registry SET DueAt=$due WHERE WorkItemId=$id", ("$due", edit.DueAt), ("$id", id));
+            _remind(s, _document);
+        }
+        return true;
+    }
 
     /// <summary>Reminders due before the given time. Overdue ones are in there too.</summary>
     public List<WorkItem> Reminders(DateTime before)
@@ -212,22 +238,44 @@ public class WorkStore
         });
 
     /// <summary>
-    /// Puts a letter on the owner's desk in Ádám's name. It takes no thinking, so it costs no tokens. One that was
-    /// already dealt with comes back if the owner sorts it again.
+    /// Puts a document on the owner's desk in Ádám's name. It takes no thinking, so it costs no tokens. One that was
+    /// already dealt with comes back.
     /// </summary>
-    internal static WorkItem OpenLetter(DbSession s, RegistryEntry letter, string mailId)
+    internal static WorkItem OpenDocument(DbSession s, RegistryEntry document, string sourceRef)
     {
-        WorkItem _item = _add(s, new NewWork("Levél: " + letter.Subject, $"{letter.Partner} <{letter.Address}>\nIktatószám: {letter.No}", "gmail", mailId)
+        bool _isMail = document.Type == DocumentType.Mail;
+        string _from = document.Partner + (_isMail ? $" <{document.Address}>" : "");
+        WorkItem _item = _add(s, new NewWork((_isMail ? "Levél: " : "Dokumentum: ") + document.Subject, $"{_from}\nIktatószám: {document.No}", _isMail ? "gmail" : "file", sourceRef)
         {
             Assignee = Staff.Adam,
             Status = WorkStatus.InOffice,
-            RegistryNo = letter.No,
+            RegistryNo = document.No,
         });
-        s.Exec("UPDATE WorkItems SET Status='InOffice', OfficeKind='Question', DueAt=$due WHERE Id=$id", ("$due", letter.DueAt), ("$id", _item.Id));
-        if (letter.Summary != "") _note(s, _item.Id, Staff.Brigi, letter.Summary);
+        s.Exec("UPDATE WorkItems SET Status='InOffice', OfficeKind='Question', DueAt=$due WHERE Id=$id", ("$due", document.DueAt), ("$id", _item.Id));
+        if (document.Summary != "" && s.Count("SELECT COUNT(*) FROM Notes WHERE WorkItemId=$id", ("$id", _item.Id)) == 0) _note(s, _item.Id, Staff.Brigi, document.Summary);
         _item = _get(s, _item.Id)!;
         _remind(s, _item);
         return _item;
+    }
+
+    /// <summary>Straight to the owner's desk, with word about it.</summary>
+    internal static WorkItem AskOwner(DbSession s, NewWork work, string text)
+    {
+        WorkItem _item = _add(s, work with { Status = WorkStatus.InProgress });
+        _toOffice(s, _item.Id, OfficeItemKind.Question, work.Assignee!, text);
+        return _item;
+    }
+
+    /// <summary>The owner is done with this document, so whatever is still open about it ends here.</summary>
+    internal static void EndAll(DbSession s, string registryNo)
+    {
+        List<WorkItem> _all = s.Query($"SELECT {_columns} FROM WorkItems WHERE RegistryNo=$no AND {_open}", _read, ("$no", registryNo));
+        foreach (WorkItem _item in _all)
+        {
+            _leave(s, _item.Id, _item.Status, _item.Status == WorkStatus.InOffice ? WorkStatus.Closed : WorkStatus.Rejected);
+            _dropReminder(s, _item.Id);
+        }
+        foreach (WorkItem _item in _all) _wakeParent(s, _item.ParentId);
     }
 
     /// <summary>The owner says it needs nothing after all.</summary>
@@ -238,6 +286,15 @@ public class WorkStore
 
     internal static WorkItem AddIn(DbSession s, NewWork work) => _add(s, work);
 
+    internal static WorkItem? GetIn(DbSession s, long id) => _get(s, id);
+
+    internal static List<WorkNote> NotesIn(DbSession s, long id)
+        => s.Query("SELECT Id, WorkItemId, Author, Text, At FROM Notes WHERE WorkItemId=$id ORDER BY Id",
+            r => new WorkNote(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetString(3), Core.Db.ReadUtc(r, 4)), ("$id", id));
+
+    internal static List<WorkItem> SubtasksIn(DbSession s, long id)
+        => s.Query($"SELECT {_columns} FROM WorkItems WHERE ParentId=$id ORDER BY Id", _read, ("$id", id));
+
     internal static bool IsBeingDone(DbSession s, long id) => _get(s, id)?.Status == WorkStatus.InProgress;
 
     internal static void Finish(DbSession s, long id) => _leave(s, id, WorkStatus.InProgress, WorkStatus.Closed);
@@ -247,7 +304,7 @@ public class WorkStore
     /// <summary>A day before it's due, or two hours if there's less left. The VPS sends it even with this machine off.</summary>
     private static void _remind(DbSession s, WorkItem item)
     {
-        _dropReminder(s, item.Id);
+        _dropDue(s, item.Id);
         if (item.DueAt == null) return;
         DateTime _when = item.DueAt.Value.AddHours(item.DueAt > DateTime.UtcNow.AddHours(24) ? -24 : -2);
         if (_when < DateTime.UtcNow) return;
@@ -256,7 +313,16 @@ public class WorkStore
     }
 
     private static void _dropReminder(DbSession s, long id)
-        => s.Exec("UPDATE WorkItems SET Status='Rejected' WHERE SourceType='reminder' AND SourceRef LIKE $ref AND Status='Scheduled'", ("$ref", $"due:{id}:%"));
+    {
+        _dropDue(s, id);
+        _dropAsking(s, id);
+    }
+
+    private static void _dropDue(DbSession s, long id) => _dropByRef(s, $"due:{id}:%");
+    private static void _dropAsking(DbSession s, long id) => _dropByRef(s, $"ask:{id}:%");
+
+    private static void _dropByRef(DbSession s, string sourceRef)
+        => s.Exec("UPDATE WorkItems SET Status='Rejected' WHERE SourceType='reminder' AND SourceRef LIKE $ref AND Status='Scheduled'", ("$ref", sourceRef));
 
     private static WorkItem _add(DbSession s, NewWork work)
     {

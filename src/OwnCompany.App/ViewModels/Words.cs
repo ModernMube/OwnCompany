@@ -78,6 +78,38 @@ public static class Words
         _ => "Besorolásra vár"
     };
 
+    public static string Level(MemoryLevel level) => level switch
+    {
+        MemoryLevel.Core => "Szabály",
+        MemoryLevel.LongTerm => "Tartós",
+        _ => "Átmeneti"
+    };
+
+    public static string Memory(MemoryKind kind) => kind switch
+    {
+        MemoryKind.Fact => "Tény",
+        MemoryKind.Preference => "Szokás, kívánság",
+        MemoryKind.Rule => "Szabály",
+        MemoryKind.Correction => "Javítás",
+        _ => "Stílus-útmutató"
+    };
+
+    public static string Scope(string scope) => scope == MemoryEntry.Global ? "Mindenki" : Name(scope);
+
+    public static string Document(DocumentType type) => type switch
+    {
+        DocumentType.Mail => "Bejövő e-mail",
+        DocumentType.File => "Bejövő fájl",
+        _ => "Kimenő dokumentum"
+    };
+
+    public static string Status(DocumentStatus status) => status switch
+    {
+        DocumentStatus.Waiting => "Feldolgozásra vár",
+        DocumentStatus.Processing => "Feldolgozás alatt",
+        _ => "Lezárva"
+    };
+
     public static string Status(WorkStatus status) => status switch
     {
         WorkStatus.New => "Sorban áll",
@@ -95,7 +127,9 @@ public static class Words
         "schedule" => "Ütemező",
         "office" => "Iroda",
         "gmail" => "Gmail",
+        "file" or "copy" => "Fájl",
         "reminder" => "Emlékeztető",
+        "guide" => "Stílus",
         _ => "Munkatárs"
     };
 

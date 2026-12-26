@@ -51,11 +51,11 @@ public class Office : IAsyncDisposable
     }
 
     /// <summary>As if the owner had signed in to Gmail earlier.</summary>
-    public void ConnectGmail()
+    public void ConnectGmail(bool withCalendar = false, bool canSend = false)
     {
         File.WriteAllText(Path.Combine(_folder, "gmail-client.secret"), "1.apps.googleusercontent.com secret");
         File.WriteAllText(Path.Combine(_folder, "gmail-token.secret"), FakeGmail.RefreshToken);
-        File.WriteAllText(Path.Combine(_folder, "setup.json"), """{"IsDone":true,"MailAddress":"bela@example.com"}""");
+        File.WriteAllText(Path.Combine(_folder, "setup.json"), $$"""{"IsDone":true,"MailAddress":"bela@example.com","HasCalendar":{{(withCalendar ? "true" : "false")}},"CanSend":{{(canSend ? "true" : "false")}}}""");
     }
 
     public void ForgetSetup() => File.Delete(Path.Combine(_folder, "setup.json"));
@@ -81,7 +81,7 @@ public class Office : IAsyncDisposable
     {
         _worker = WorkerApp.Build(new[]
         {
-            $"--Company:DataPath={_folder}", $"--Company:ClaudePath={_claude}", "--Company:KeychainName=", $"--Company:TelegramApiUrl={Telegram.Url}", $"--Company:GoogleUrl={Gmail.Url}", $"--Company:Relay:LocalPort={_port}", "--Company:Relay:SshHost=",
+            $"--Company:DataPath={_folder}", $"--Company:ClaudePath={_claude}", "--Company:KeychainName=", $"--Company:TelegramApiUrl={Telegram.Url}", $"--Company:GoogleUrl={Gmail.Url}", $"--Company:Relay:LocalPort={_port}", "--Company:Relay:SshHost=", "--Company:SentCheckSeconds=0.05", "--Company:MemorySeconds=0.3",
         }.Concat(more).ToArray());
         await _worker.StartAsync();
     }

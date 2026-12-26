@@ -3,8 +3,10 @@
     <ProjectReference Include="../OwnCompany.Core/OwnCompany.Core.csproj" />
     <ProjectReference Include="../OwnCompany.Relay/OwnCompany.Relay.csproj" />
     <PackageReference Include="MimeKit" />
+    <PackageReference Include="PdfPig" />
     <PackageReference Include="Serilog.Extensions.Hosting" />
     <PackageReference Include="Serilog.Sinks.Console" />
     <PackageReference Include="Serilog.Sinks.File" />
+    <PackageReference Include="SMBLibrary" />
   </ItemGroup>
 </Project>

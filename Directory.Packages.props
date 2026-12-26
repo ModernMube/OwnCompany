@@ -11,9 +11,12 @@
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <PackageVersion Include="MimeKit" Version="5.2.0" />
+    <PackageVersion Include="PdfPig" Version="0.1.16" />
     <PackageVersion Include="Serilog.Extensions.Hosting" Version="11.0.1" />
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1" />
     <PackageVersion Include="Serilog.Sinks.File" Version="8.0.0" />
+    <PackageVersion Include="SMBLibrary" Version="1.5.8.1" />
+    <PackageVersion Include="SMBLibrary.Adapters" Version="1.5.8" />
     <PackageVersion Include="Telegram.Bot" Version="22.10.5.2" />
     <PackageVersion Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>

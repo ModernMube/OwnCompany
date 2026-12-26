@@ -38,6 +38,7 @@
           <RadioButton Classes="room" GroupName="Room" Content="Iroda" IsChecked="{Binding IsInOffice}" />
           <RadioButton Classes="room" GroupName="Room" Content="Munkaterület" IsChecked="{Binding IsInWorkspace, Mode=OneWay}" />
           <RadioButton Classes="room" GroupName="Room" Content="Iktató" IsChecked="{Binding IsInRegistry}" />
+          <RadioButton Classes="room" GroupName="Room" Content="Memória" IsChecked="{Binding IsInMemory}" />
         </StackPanel>
       </Border>
     </DockPanel>
@@ -82,6 +83,7 @@
       <v:OfficeView DataContext="{Binding Office}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsInOffice}" />
       <v:WorkspaceView DataContext="{Binding Workspace}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsInWorkspace}" />
       <v:RegistryView DataContext="{Binding Registry}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsInRegistry}" />
+      <v:MemoryView DataContext="{Binding Memory}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsInMemory}" />
     </Panel>
   </Grid>
 </Window>

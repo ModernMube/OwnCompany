@@ -96,7 +96,7 @@ public class MailWatcher : BackgroundService
 
     private void _register(string id, JsonNode message, string account)
     {
-        byte[] _raw = Convert.FromBase64String(_padded(message["raw"]!.ToString().Replace('-', '+').Replace('_', '/')));
+        byte[] _raw = RawOf(message);
         ParsedMail _mail;
         try
         {
@@ -110,6 +110,8 @@ public class MailWatcher : BackgroundService
         _registry.Add(id, message["threadId"]!.ToString(), account, DateTimeOffset.FromUnixTimeMilliseconds(long.Parse(message["internalDate"]!.ToString())).UtcDateTime,
             _mail, _raw, Convert.ToHexString(SHA256.HashData(_raw)));
     }
+
+    public static byte[] RawOf(JsonNode message) => Convert.FromBase64String(_padded(message["raw"]!.ToString().Replace('-', '+').Replace('_', '/')));
 
     private static string _padded(string text) => text.PadRight((text.Length + 3) / 4 * 4, '=');
 }

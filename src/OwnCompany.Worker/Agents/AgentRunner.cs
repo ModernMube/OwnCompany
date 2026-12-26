@@ -32,6 +32,7 @@ public class AgentRunner
     private readonly PlanQuota _quota;
     private readonly OwnerTime _time;
     private readonly StaffFiles _staff;
+    private readonly MemoryStore _memory;
     private DateTime _limitedUntil;
 
     private const int _longestLine = 500;
@@ -42,7 +43,7 @@ public class AgentRunner
         what is already written down, and give one version, not several.
         """;
 
-    public AgentRunner(ClaudeCode claude, ToolServer tools, WorkerOptions options, TokenMeter meter, PlanQuota quota, OwnerTime time, StaffFiles staff)
+    public AgentRunner(ClaudeCode claude, ToolServer tools, WorkerOptions options, TokenMeter meter, PlanQuota quota, OwnerTime time, StaffFiles staff, MemoryStore memory)
     {
         _claude = claude;
         _tools = tools;
@@ -51,6 +52,7 @@ public class AgentRunner
         _quota = quota;
         _time = time;
         _staff = staff;
+        _memory = memory;
     }
 
     /// <summary>Runs one task to the end. Nothing is kept between runs, the history goes in as text.</summary>
@@ -67,7 +69,7 @@ public class AgentRunner
             using (token.Register(() => { if (!_process.HasExited) _process.Kill(true); }))
             {
                 Task<string> _errors = _process.StandardError.ReadToEndAsync(CancellationToken.None);
-                await _process.StandardInput.WriteAsync(_withHistory(history, request));
+                await _process.StandardInput.WriteAsync(_remembered(agent, workItemId) + _withHistory(history, request));
                 _process.StandardInput.Close();
                 string _answer = await _read(agent, _process, _errors);
                 token.ThrowIfCancellationRequested();
@@ -152,7 +154,7 @@ public class AgentRunner
         List<string> _args = new List<string>
         {
             "-p", "--output-format", "stream-json", "--verbose", "--model", _staff.ModelOf(agent), "--effort", _staff.EffortOf(agent, isCareful),
-            "--max-turns", _options.MaxSteps.ToString(), "--system-prompt", _staff.PromptOf(agent) + _sparing, "--tools", "", "--setting-sources", "",
+            "--max-turns", _options.MaxSteps.ToString(), "--system-prompt", _staff.PromptOf(agent, _memory.RulesFor(agent)) + _sparing, "--tools", "", "--setting-sources", "",
             "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--permission-mode", "dontAsk",
         };
         if (tools.Length == 0) return _args.ToArray();
@@ -175,6 +177,17 @@ public class AgentRunner
         _args.Add("--allowedTools");
         _args.Add(string.Join(",", tools.Select(t => $"mcp__{ToolServer.Name}__{t.Name}")));
         return _args.ToArray();
+    }
+
+    /// <summary>What the memory has for this task. Goes in with the task, only the owner's rules are part of the prompt.</summary>
+    private string _remembered(string agent, long workItemId)
+    {
+        List<MemoryEntry> _notes = _memory.For(agent, workItemId);
+        StringBuilder _text = new StringBuilder();
+        if (_memory.GuideOf(agent) is { } _guide) _text.AppendLine($"The owner's style, go by it:\n{_guide.Text}\n");
+        if (_notes.Count > 0) _text.AppendLine("Remembered from the owner. Use what matters for the task, and don't put it into a letter unless it belongs there:");
+        foreach (MemoryEntry _note in _notes) _text.AppendLine($"- {(agent == Staff.Szintia ? $"[#{_note.Id}] " : "")}{_note.Text}");
+        return _text.Length == 0 ? "" : _text.AppendLine().ToString();
     }
 
     private static string _withHistory(List<ChatLine> history, string request)

@@ -1,5 +1,6 @@
 using System.Text;
 using OwnCompany.Core;
+using OwnCompany.Worker.Mail;
 using OwnCompany.Worker.Storage;
 
 namespace OwnCompany.Worker.Agents;
@@ -19,6 +20,7 @@ public class Adam : Desk
         List<WorkItem> _before = Tools.Work.Subtasks(item.Id);
         List<NewWork> _subtasks = new List<NewWork>();
         (OfficeItemKind kind, string text)? _post = null;
+        (string? to, string? subject, string? answerTo) _letter = (null, null, null);
 
         AgentTool[] _tools =
         {
@@ -28,7 +30,7 @@ public class Adam : Desk
                     new ToolField("assignee", "Id of the colleague: " + string.Join(", ", StaffList.Colleagues.Select(c => c.Id))),
                     new ToolField("title", "Short title, in Hungarian"),
                     new ToolField("details", "Everything the colleague needs to know"),
-                    new ToolField("document", "Registry number of the letter it is about, like B-2026/0012. Only if this task isn't about that letter itself", false),
+                    new ToolField("document", "Registry number of the document it is about, like B-2026/0012. Only if this task isn't about that document itself", false),
                     new ToolField("careful", "yes, if it needs more thinking than usual. Costs more tokens", false),
                 },
                 input =>
@@ -38,7 +40,7 @@ public class Adam : Desk
                     StaffMember _who = StaffList.Colleagues.FirstOrDefault(c => c.Id == input.Text("assignee"))
                         ?? throw new ArgumentException($"'{input.Text("assignee")}' is not available");
                     string? _document = input.Optional("document");
-                    if (_document != null && Tools.Registry.Letter(_document) == null) throw new ArgumentException($"there is no letter {_document} in the registry");
+                    if (_document != null && Tools.Registry.Read(_document) == null) throw new ArgumentException($"there is no document {_document} in the registry");
                     _subtasks.Add(new NewWork(input.Text("title"), input.Text("details"), "", "") { RegistryNo = _document, Assignee = _who.Id, DueAt = item.DueAt, IsCareful = input.Optional("careful") == "yes" });
                     return $"{Tools.Staff.NameOf(_who.Id)} gets it when you finish this run. The task comes back to you with the result.";
                 }),
@@ -46,20 +48,29 @@ public class Adam : Desk
             new AgentTool("office_post", "Puts the task on the owner's desk, who gets word about it.",
                 new ToolField[]
                 {
-                    new ToolField("kind", "result, question or notice"),
+                    new ToolField("kind", "letter, result, question or notice"),
                     new ToolField("text", "What the owner reads, in Hungarian", false),
                     new ToolField("result_of", "Number of a finished subtask whose result is the text, instead of text", false),
+                    new ToolField("reply_to", "Only for a letter: registry number of the mail it answers, if that isn't the one the task is about", false),
+                    new ToolField("to", "Only for a letter that isn't a reply: the email address, if the owner, the registry or what is remembered gave one", false),
+                    new ToolField("subject", "Only for a letter that isn't a reply: its subject", false),
                 },
                 input =>
                 {
                     if (_subtasks.Count > 0) throw new ArgumentException("you assigned subtasks in this run, wait for their results first");
                     OfficeItemKind _kind = input.Text("kind") switch
                     {
+                        "letter" => OfficeItemKind.ApprovalRequest,
                         "result" => OfficeItemKind.Result,
                         "question" => OfficeItemKind.Question,
                         "notice" => OfficeItemKind.Notice,
-                        _ => throw new ArgumentException("kind has to be result, question or notice")
+                        _ => throw new ArgumentException("kind has to be letter, result, question or notice")
                     };
+                    if (_kind == OfficeItemKind.ApprovalRequest)
+                    {
+                        _letter = (input.Optional("to"), input.Optional("subject"), input.Optional("reply_to"));
+                        Tools.Letters.Check(item, _letter.to, _letter.answerTo);
+                    }
                     _post = (_kind, input.Optional("result_of") is { } _number ? _resultOf(_before, _number) : input.Text("text"));
                     return "It goes to the office when you finish this run.";
                 }),
@@ -67,7 +78,8 @@ public class Adam : Desk
 
         await Tools.Runner.Run(Staff.Adam, item.Id, new List<ChatLine>(), _describe(item, _before), _tools, false, token);
 
-        if (_post != null) Tools.Work.ToOffice(item.Id, _post.Value.kind, Staff.Adam, _post.Value.text);
+        if (_post?.kind == OfficeItemKind.ApprovalRequest) Tools.Letters.Post(item, _post.Value.text, _letter.to, _letter.subject, _letter.answerTo);
+        else if (_post != null) Tools.Work.ToOffice(item.Id, _post.Value.kind, Staff.Adam, _post.Value.text);
         else if (_subtasks.Count > 0) Tools.Work.Assign(item, _subtasks);
         else throw new AgentFailedException("no decision was made");
     }
@@ -88,7 +100,7 @@ public class Adam : Desk
         StringBuilder _text = new StringBuilder();
         _text.AppendLine($"[now {Tools.Time.Show(DateTime.UtcNow)}. {Tools.Quota.Describe()}]");
         _text.AppendLine($"Task #{item.Id}: {item.Title}\nDue: {Tools.Time.Show(item.DueAt)}\n\n{item.Details}");
-        if (item.RegistryNo != null) _text.AppendLine($"It is about the letter {item.RegistryNo}. Every subtask gets the letter itself, so don't copy it.");
+        if (item.RegistryNo != null) _text.AppendLine($"It is about the document {item.RegistryNo}. Every subtask gets the text of it, so don't copy it.");
 
         Dictionary<string, long> _seen = new Dictionary<string, long>();
         foreach (WorkItem _sub in subtasks)
@@ -104,6 +116,9 @@ public class Adam : Desk
         List<WorkNote> _notes = Tools.Work.Notes(item.Id);
         if (_notes.Count > 0) _text.AppendLine("\n--- What was said in the office so far, the last line is the newest");
         foreach (WorkNote _note in _notes) _text.AppendLine($"{(_note.Author == Staff.Owner ? "Owner" : _note.Author == Staff.Adam ? "You" : Tools.Staff.NameOf(_note.Author))}: {(_seen.TryGetValue(_note.Text, out long _from) ? $"(the result of #{_from})" : _note.Text)}");
+
+        if (Tools.Letters.Get(item.Id) is { } _draft && _notes.All(n => LetterText.Split(n.Text).body != _draft.Body))
+            _text.AppendLine($"\n--- The letter as the owner changed it, go on from this one\nTo: {_draft.To}\nSubject: {_draft.Subject}\n\n{_draft.Body}");
 
         _text.AppendLine("\n--- Colleagues");
         foreach (StaffMember _who in StaffList.All.Where(m => m.Id != Staff.Szintia && m.Id != Staff.Adam))

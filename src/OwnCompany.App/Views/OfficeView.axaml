@@ -51,12 +51,12 @@
             <Expander Header="Az eredeti feladat" IsVisible="{Binding Task.Length}">
               <SelectableTextBlock Text="{Binding Task}" TextWrapping="Wrap" />
             </Expander>
-            <Border Padding="24,20" CornerRadius="20" BorderThickness="1" BorderBrush="{DynamicResource Line}" IsVisible="{Binding HasLetter}">
+            <Border Padding="24,20" CornerRadius="20" BorderThickness="1" BorderBrush="{DynamicResource Line}" IsVisible="{Binding HasDocument}">
               <StackPanel Spacing="10">
-                <SelectableTextBlock Text="{Binding Letter.From}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                <TextBlock Classes="faint" Text="{Binding Letter.Facts}" TextWrapping="Wrap" />
-                <ScrollViewer MaxHeight="320"><SelectableTextBlock Text="{Binding Letter.Text}" TextWrapping="Wrap" FontSize="15" LineHeight="23" /></ScrollViewer>
-                <HyperlinkButton NavigateUri="{Binding Letter.Link}" Content="Megnyitom a Gmailben" Padding="0" />
+                <SelectableTextBlock Text="{Binding Document.From}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Classes="faint" Text="{Binding Document.Facts}" TextWrapping="Wrap" />
+                <ScrollViewer MaxHeight="320"><SelectableTextBlock Text="{Binding Document.Text}" TextWrapping="Wrap" FontSize="15" LineHeight="23" /></ScrollViewer>
+                <HyperlinkButton NavigateUri="{Binding Document.Link}" IsVisible="{Binding IsMail}" Content="Megnyitom a Gmailben" Padding="0" />
               </StackPanel>
             </Border>
             <ItemsControl ItemsSource="{Binding Notes}">
@@ -74,30 +74,57 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <Border Padding="24,20" CornerRadius="20" BorderThickness="2" BorderBrush="{DynamicResource Ink}" IsVisible="{Binding IsLetter}">
+              <StackPanel Spacing="10">
+                <TextBlock Text="A levél, ahogy kimegy" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding LetterNote}" TextWrapping="Wrap" IsVisible="{Binding LetterNote.Length}" />
+                <StackPanel Spacing="4"><TextBlock Classes="faint" Text="Címzett" /><TextBox Text="{Binding To}" PlaceholderText="nev@example.com" IsReadOnly="{Binding IsOnTheWay}" /></StackPanel>
+                <StackPanel Spacing="4"><TextBlock Classes="faint" Text="Tárgy" /><TextBox Text="{Binding Subject}" PlaceholderText="A levél tárgya" IsReadOnly="{Binding IsOnTheWay}" /></StackPanel>
+                <TextBox Text="{Binding Body}" PlaceholderText="A levél szövege" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="200" FontSize="15" LineHeight="23" IsReadOnly="{Binding IsOnTheWay}" />
+              </StackPanel>
+            </Border>
           </StackPanel>
         </ScrollViewer>
 
         <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="32,18">
-          <StackPanel Spacing="10">
-            <TextBox Text="{Binding Answer}" PlaceholderText="{Binding AnswerHint}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="62" MaxHeight="180" />
+          <Panel>
+          <TextBlock Text="Küldöm. Ha megszakad a kapcsolat, előbb megnézem, hogy kiment-e." TextWrapping="Wrap" IsVisible="{Binding IsOnTheWay}" />
+          <StackPanel Spacing="10" IsVisible="{Binding HasButtons}">
+            <TextBox IsVisible="{Binding !IsCopy}" Text="{Binding Answer}" PlaceholderText="{Binding AnswerHint}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="62" MaxHeight="180" />
+            <TextBlock Text="{Binding LetterError}" TextWrapping="Wrap" FontWeight="SemiBold" IsVisible="{Binding LetterError.Length}" />
             <TextBlock Text="{Binding Message}" TextWrapping="Wrap" IsVisible="{Binding Message.Length}" />
             <WrapPanel ItemSpacing="8" LineSpacing="8">
+              <Button Name="SendButton" Classes="accent" Content="Elküldöm" IsVisible="{Binding IsLetter}">
+                <Button.Flyout>
+                  <Flyout>
+                    <StackPanel Spacing="10" MaxWidth="300">
+                      <TextBlock TextWrapping="Wrap" Text="{Binding SendQuestion}" />
+                      <Button Classes="accent" Content="Igen, elküldöm" Command="{Binding SendLetterCommand}" Click="_closeQuestion" />
+                    </StackPanel>
+                  </Flyout>
+                </Button.Flyout>
+              </Button>
               <Button Classes.accent="{Binding IsResult}" Content="{Binding AcceptText}" Command="{Binding AcceptCommand}" />
-              <Button Classes="accent" Content="Vázlatot kérek" Command="{Binding AskDraftCommand}" IsVisible="{Binding IsFreshLetter}" />
-              <Button Classes.accent="{Binding IsPlain}" Content="{Binding AnswerText}" Command="{Binding SendAnswerCommand}" IsVisible="{Binding !IsFreshLetter}" />
-              <Button Content="Mentés fájlba" Click="_saveFile" />
-              <Button Content="Elvetem">
+              <Button Classes="accent" Content="Vázlatot kérek" Command="{Binding AskDraftCommand}" IsVisible="{Binding IsFreshMail}" />
+              <Button Content="Megírom magam" Command="{Binding StartLetterCommand}" IsVisible="{Binding IsFreshMail}" />
+              <Button Content="Elküldöm levélben" Command="{Binding StartLetterCommand}" IsVisible="{Binding IsMailable}" />
+              <Button Classes.accent="{Binding IsPlain}" Content="{Binding AnswerText}" Command="{Binding SendAnswerCommand}" IsVisible="{Binding !IsCopy}" />
+              <Button Classes="accent" Content="Iktatom új dokumentumként" Command="{Binding KeepCopyCommand}" IsVisible="{Binding IsCopy}" />
+              <Button Content="Törlöm a másolatot" Command="{Binding DeleteCopyCommand}" IsVisible="{Binding IsCopy}" />
+              <Button Content="Mentés fájlba" Click="_saveFile" IsVisible="{Binding !IsCopy}" />
+              <Button Name="RejectButton" Content="Elvetem" IsVisible="{Binding !IsCopy}">
                 <Button.Flyout>
                   <Flyout>
                     <StackPanel Spacing="10" MaxWidth="260">
                       <TextBlock TextWrapping="Wrap" Text="A feladat a részfeladataival együtt az elvetettek közé kerül." />
-                      <Button Content="Igen, elvetem" Command="{Binding RejectCommand}" />
+                      <Button Content="Igen, elvetem" Command="{Binding RejectCommand}" Click="_closeQuestion" />
                     </StackPanel>
                   </Flyout>
                 </Button.Flyout>
               </Button>
             </WrapPanel>
           </StackPanel>
+          </Panel>
         </Border>
       </Grid>
     </Border>

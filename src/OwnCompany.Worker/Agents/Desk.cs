@@ -5,7 +5,7 @@ using OwnCompany.Worker.Storage;
 namespace OwnCompany.Worker.Agents;
 
 /// <summary>What all desks need to do their work.</summary>
-public record DeskTools(WorkStore Work, Registry Registry, OwnerChat Chat, AgentRunner Runner, AuditLog Audit, TokenMeter Meter, OwnerTime Time, PlanQuota Quota, StaffFiles Staff, WorkerOptions Options, ILoggerFactory Logs);
+public record DeskTools(WorkStore Work, Registry Registry, LetterDesk Letters, MemoryStore Memory, StyleBook Styles, OwnerChat Chat, AgentRunner Runner, AuditLog Audit, TokenMeter Meter, OwnerTime Time, PlanQuota Quota, StaffFiles Staff, WorkerOptions Options, ILoggerFactory Logs);
 
 /// <summary>
 /// An agent's desk: takes their tasks one at a time, watches the clock, and sorts out what to do when it goes wrong.

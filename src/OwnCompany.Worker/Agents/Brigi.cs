@@ -1,19 +1,21 @@
 using System.Text;
 using OwnCompany.Core;
+using OwnCompany.Worker.Files;
 using OwnCompany.Worker.Storage;
 
 namespace OwnCompany.Worker.Agents;
 
 /// <summary>
-/// The secretary. Sorts the new letters, and finds old ones when Ádám asks. She reads what strangers write, so while sorting
+/// The secretary. Reads what's new, and finds what's old when Ádám asks. Strangers wrote most of it, so while sorting
 /// she has no tools at all: her answer is a table, and the program decides what happens with it.
 /// </summary>
 public class Brigi : Desk
 {
     private const int _longestExcerpt = 1200;
     private const int _longestSummary = 300;
+    private readonly FileRoom _room;
 
-    public Brigi(DeskTools tools) : base(Staff.Brigi, tools) { }
+    public Brigi(DeskTools tools, FileRoom room) : base(Staff.Brigi, tools) { _room = room; }
 
     protected override Task Handle(WorkItem item, CancellationToken token) => _isBag(item) ? _sort(item, token) : _find(item, token);
 
@@ -31,7 +33,7 @@ public class Brigi : Desk
 
     private async Task _sort(WorkItem item, CancellationToken token)
     {
-        List<Letter> _letters = Tools.Registry.InBag(item.Id);
+        List<Document> _letters = Tools.Registry.InBag(item.Id);
         List<Sorting> _sorted = new List<Sorting>();
         if (_letters.Count > 0)
         {
@@ -40,17 +42,23 @@ public class Brigi : Desk
         }
         int _left = Tools.Registry.Sort(item, _sorted);
         Tools.Audit.Write(Staff.Brigi, "sorted", item.Id, string.Join(", ", _sorted.Select(s => $"{s.Id}: {s.Kind}")));
-        if (_left > 0) throw new AgentFailedException($"{_left} letters are still unsorted");
+        if (_left > 0) throw new AgentFailedException($"{_left} documents are still unsorted");
     }
 
-    private string _describe(List<Letter> letters)
+    private string _describe(List<Document> letters)
     {
-        StringBuilder _text = new StringBuilder($"[now {Tools.Time.Show(DateTime.UtcNow)}]\nNew letters to sort:\n");
-        foreach (Letter _letter in letters)
+        StringBuilder _text = new StringBuilder($"[now {Tools.Time.Show(DateTime.UtcNow)}]\nNew documents to sort:\n");
+        foreach (Document _letter in letters)
         {
             RegistryEntry _entry = _letter.Entry;
             string _body = _letter.Text.Length > _longestExcerpt ? _letter.Text[.._longestExcerpt] + "..." : _letter.Text;
             if (Tools.Registry.CorrectionFor(_entry.Address) is { } _kind) _text.AppendLine($"\nNote: the owner sorted this sender's earlier letter as {_kind.ToString().ToLower()}.");
+            if (_entry.Type == DocumentType.File)
+            {
+                if (_body == "") _body = "[the program can't read what's in this file, go by its name]";
+                _text.AppendLine($"\n<letter no=\"{_entry.Id}\" type=\"file\">\nFile name: {Registry.Harmless(_entry.Subject)}\n\n{Registry.Harmless(_body)}\n</letter>");
+                continue;
+            }
             _text.AppendLine($"\n<letter no=\"{_entry.Id}\">\nFrom: {Registry.Harmless(_entry.Partner)} <{_entry.Address}>\nSubject: {Registry.Harmless(_entry.Subject)}\nReceived: {Tools.Time.Show(_entry.At)}");
             if (_entry.Attachments != "") _text.AppendLine("Attachments: " + Registry.Harmless(_entry.Attachments));
             _text.AppendLine($"\n{Registry.Harmless(_body)}\n</letter>");
@@ -59,7 +67,7 @@ public class Brigi : Desk
     }
 
     /// <summary>Null for a line that isn't in the agreed form, that letter goes around again. A deadline that was over before the letter came is no use.</summary>
-    private Sorting? _parse(string line, List<Letter> letters)
+    private Sorting? _parse(string line, List<Document> letters)
     {
         string[] _cells = line.Split('|', 4, StringSplitOptions.TrimEntries);
         if (_cells.Length < 4 || !Enum.TryParse(_cells[1], true, out LetterKind _kind) || !Enum.IsDefined(_kind) || _cells[3] == "") return null;
@@ -80,27 +88,39 @@ public class Brigi : Desk
     {
         AgentTool[] _tools =
         {
-            new AgentTool("registry_search", "Lists registered letters, newest first, twenty at most. Every word has to appear in the letter, its sender or its subject.",
+            new AgentTool("registry_search", "Lists registered documents, incoming and outgoing, newest first, twenty at most. Every word has to appear in the document, its sender or its subject.",
                 new ToolField[]
                 {
-                    new ToolField("words", "One or two telling words, beginnings are enough. Leave out to see the latest letters", false),
-                    new ToolField("kind", "reply, task or invoice", false),
+                    new ToolField("words", "One or two telling words, beginnings are enough. Leave out to see the latest ones", false),
+                    new ToolField("type", "mail, file or outgoing", false),
+                    new ToolField("status", "waiting, processing or closed", false),
                 },
                 input =>
                 {
-                    LetterKind? _kind = null;
-                    if (input.Optional("kind") is { } _name) _kind = Enum.TryParse(_name, true, out LetterKind _parsed) ? _parsed : throw new ArgumentException("kind has to be reply, task or invoice");
-                    List<RegistryEntry> _found = Tools.Registry.Find(input.Optional("words") ?? "", _kind, 20);
+                    RegistryFilter _filter = new RegistryFilter(Type: _choice<DocumentType>(input, "type"), Status: _choice<DocumentStatus>(input, "status"));
+                    List<RegistryEntry> _found = Tools.Registry.Find(input.Optional("words") ?? "", _filter, 20);
                     return _found.Count == 0 ? "Nothing like that in the registry." : string.Join("\n", _found.Select(e =>
-                        $"{e.No}, {Tools.Time.Show(e.At)}, {e.Partner} <{e.Address}>: {e.Subject}{(e.Summary == "" ? "" : " - " + e.Summary)}{(e.DueAt == null ? "" : $" (due {Tools.Time.Show(e.DueAt)})")}"));
+                        $"{e.No}, {Tools.Time.Show(e.At)}, {e.Type.ToString().ToLower()}, {e.Status.ToString().ToLower()}, {(e.Address == "" ? e.Partner : $"{e.Partner} <{e.Address}>")}: {e.Subject}{(e.Summary == "" ? "" : " - " + e.Summary)}{(e.DueAt == null ? "" : $" (due {Tools.Time.Show(e.DueAt)})")}"));
                 }),
 
-            new AgentTool("registry_read", "Shows one letter in full.",
+            new AgentTool("registry_read", "Shows what's in one document.",
                 new ToolField[] { new ToolField("no", "Registry number, like B-2026/0012") },
                 input => Tools.Registry.Quote(input.Text("no")) is { Length: > 0 } _letter ? _letter.Trim() : throw new ArgumentException("no such number")),
+
+            new AgentTool("archive_fetch", "Puts a copy of a document into the owner's folder for today, from the archive if it's there already. Only if the owner wants the document itself.",
+                new ToolField[] { new ToolField("no", "Registry number, like B-2026/0012") },
+                input =>
+                {
+                    Document _wanted = Tools.Registry.Read(input.Text("no")) ?? throw new ArgumentException("no such number");
+                    FetchedCopy _copy = _room.Fetch(_wanted.Entry).GetAwaiter().GetResult();
+                    return _copy.Path == null ? "It didn't work, tell this to the owner: " + _copy.Problem : "It is here: " + _copy.Path;
+                }),
         };
         string _request = $"[now {Tools.Time.Show(DateTime.UtcNow)}]\nTask #{item.Id} from {Tools.Staff.NameOf(Staff.Adam)}: {item.Title}\n\n{item.Details}";
         string _result = await Tools.Runner.Run(Staff.Brigi, item.Id, new List<ChatLine>(), _request, _tools, item.IsCareful, token);
         if (Tools.Work.FinishSubtask(item, _result)) Tools.Audit.Write(Staff.Brigi, "finished", item.Id, "");
     }
+
+    private static T? _choice<T>(ToolInput input, string field) where T : struct, Enum
+        => input.Optional(field) is not { } _name ? null : Enum.TryParse(_name, true, out T _value) ? _value : throw new ArgumentException($"'{_name}' is not a {field}");
 }

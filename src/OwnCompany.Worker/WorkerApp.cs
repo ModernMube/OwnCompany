@@ -1,6 +1,7 @@
 using OwnCompany.Core;
 using OwnCompany.Worker.Agents;
 using OwnCompany.Worker.Claude;
+using OwnCompany.Worker.Files;
 using OwnCompany.Worker.Mail;
 using OwnCompany.Worker.Relay;
 using OwnCompany.Worker.Setup;
@@ -40,6 +41,10 @@ public static class WorkerApp
         _builder.Services.AddSingleton<OwnerTime>();
         _builder.Services.AddSingleton<WorkStore>();
         _builder.Services.AddSingleton<Registry>();
+        _builder.Services.AddSingleton<LetterDesk>();
+        _builder.Services.AddSingleton<MemoryStore>();
+        _builder.Services.AddSingleton<StyleBook>();
+        _builder.Services.AddHostedService<MemoryKeeper>();
         _builder.Services.AddSingleton<RelayClient>();
         _builder.Services.AddSingleton<Secrets>();
         _builder.Services.AddSingleton<SetupStore>();
@@ -54,6 +59,13 @@ public static class WorkerApp
         _builder.Services.AddSingleton<MailLink>();
         _builder.Services.AddSingleton<MailWatcher>();
         _builder.Services.AddHostedService(p => p.GetRequiredService<MailWatcher>());
+        _builder.Services.AddSingleton<CalendarKeeper>();
+        _builder.Services.AddHostedService(p => p.GetRequiredService<CalendarKeeper>());
+        _builder.Services.AddSingleton<DailyFolder>();
+        _builder.Services.AddSingleton<NasLink>();
+        _builder.Services.AddSingleton<FileRoom>();
+        _builder.Services.AddHostedService<FileKeeper>();
+        _builder.Services.AddHostedService<OutboundGate>();
         _builder.Services.AddHostedService<SshTunnel>();
         _builder.Services.AddHostedService<RelaySync>();
         _builder.Services.AddHostedService<Scheduler>();
@@ -61,7 +73,8 @@ public static class WorkerApp
         _builder.Services.AddHostedService<Szintia>();
         _builder.Services.AddHostedService<Adam>();
         _builder.Services.AddHostedService<Brigi>();
-        foreach (StaffMember _who in StaffList.Colleagues.Where(c => c.Id != Staff.Brigi))
+        //Bálint doesn't get tasks yet, but he can already learn how the owner codes
+        foreach (StaffMember _who in StaffList.All.Where(c => c.Id is Staff.Veronika or Staff.Balint))
             _builder.Services.AddSingleton<IHostedService>(p => new Colleague(_who, p.GetRequiredService<DeskTools>()));
 
         WebApplication _app = _builder.Build();

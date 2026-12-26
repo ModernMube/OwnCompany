@@ -67,7 +67,7 @@ public class ToolServer
         string _input = call["arguments"]?.ToJsonString() ?? "{}";
         lock (run)
         {
-            _audit.Write(run.Agent, "tool:" + _name, run.WorkItemId, _input);
+            _audit.Write(run.Agent, "tool:" + _name, run.WorkItemId, _name.StartsWith("memory_") ? "" : _input);
             try
             {
                 AgentTool _tool = run.Tools.FirstOrDefault(t => t.Name == _name) ?? throw new ArgumentException($"no such tool: {_name}");

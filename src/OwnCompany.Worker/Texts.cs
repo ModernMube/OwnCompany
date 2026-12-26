@@ -31,14 +31,16 @@ public static class Texts
     public const string OpenList = "Folyamatban és időzítve:";
 
     public const string TodayOffice = "Az Irodában {0} dolog vár rád.";
-    public const string TodayLetters = "Brigi ma {0} levelet nézett át, ebből {1} igényel tőled valamit.";
+    public const string TodayLetters = "Brigi ma {0} levelet és fájlt nézett át, ebből {1} igényel tőled valamit.";
     public const string TodayDue = "Holnap estig lejár:";
     public const string TodayNothingDue = "Holnap estig nincs lejáró határidő.";
     public const string LetterInOffice = "Az Irodában vár egy levél, amivel dolgod van (#{0}): {1}";
     public const string LettersInOffice = "Az Irodában {0} új levél vár rád:";
+    public const string FileInOffice = "Új dokumentum vár az Irodában, döntsd el, mi legyen vele (#{0}): {1}";
+    public const string FilesInOffice = "Az Irodában {0} új dokumentum vár rád, döntsd el, mi legyen velük:";
     public const string DueSoon = "Közeleg a határidő: {0} (#{1})";
-    public const string SortLetters = "{0} új levél besorolása";
-    public const string CantSort = "Kétszer is megpróbáltam, de nem mindegyik levelet tudtam besorolni. Ezek az Iktatóban „Besorolásra vár” jelzéssel látszanak, ott te is besorolhatod őket.";
+    public const string SortLetters = "{0} új dokumentum átnézése";
+    public const string CantSort = "Kétszer is megpróbáltam, de nem mindent tudtam átnézni. A fájlokat összefoglaló nélkül tettem eléd, a levelek az Iktatóban „Besorolásra vár” jelzéssel látszanak, ott te is besorolhatod őket.";
     public const string BadClientFile = "Ez nem az a fájl. A Google-nál „Desktop app” típusú klienst hozz létre, és annak a letöltött JSON-fájlját válaszd ki.";
     public const string GmailRefused = "A Google-bejelentkezés nem sikerült: {0}";
     public const string GmailNoAccess = "Nem kaptam jogot a levelek olvasásához. Jelentkezz be újra, és hagyd bejelölve az engedélyt.";
@@ -47,7 +49,75 @@ public static class Texts
     public const string GmailDown = "Most nem érem el a Gmailt: {0}";
     public const string GmailDone = "Kész, a postafiókod be van kötve. Ezt a lapot bezárhatod.";
     public const string GmailFailed = "A bejelentkezés nem sikerült. A részleteket az OwnCompany beállításainál látod.";
+    public const string CalendarName = "OwnCompany határidők";
+    public const string CalendarApiOff = "A Google-projektedben nincs bekapcsolva a Google Calendar API. Kapcsold be, várj egy-két percet, és a határidők maguktól bekerülnek.";
+    public const string CalendarDown = "Most nem tudom frissíteni a naptárat: {0}";
+
+    public const string LetterSent = "Elment a levél: {0}. Címzett: {1}";
+    public const string LetterNotSent = "Nem ment el ez a levél: {0} (#{1}). {2}";
+    public const string LetterRefused = "A Gmail nem fogadta el a levelet, a hibakódja {0}. Nézd meg a címzettet, és próbáld újra.";
+    public const string LetterUnsure = "Megszakadt a kapcsolat küldés közben, és nem találom a levelet az elküldöttek között. Nézd meg a Gmailben, és csak akkor küldd el újra, ha ott sincs.";
+    public const string LetterChanged = "A levél eltér attól, amit jóváhagytál, ezért nem küldtem el.";
+    public const string CantSend = "Nincs engedélyem levelet küldeni ebből a postafiókból. A Beállításokban, a Gmailnél tudod megadni.";
+    public const string BadRecipient = "A címzett nem jó e-mail-cím. Több címet vesszővel válassz el.";
+    public const string LetterEmpty = "A levélnek tárgy és szöveg is kell.";
+    public const string AnswerTo = "Válasz a(z) {0} számú levélre.";
+    public const string ApprovalWaits = "Három napja vár a jóváhagyásodra: {0} (#{1})";
+
+    public const string MemoryNeedsYes = "Ezt csak te törölheted. Ha tényleg felejtsük el, írd ezt: /felejt {0}";
+    public const string MemoryOwnerOnly = "Szabályt és stílus-útmutatót csak te írhatsz, a Memória lapon. Szabályt itt is adhatsz: /szabaly és a szövege.";
+    public const string MemoryNobody = "Nincs ilyen munkatárs.";
+    public const string MemoryEmpty = "Üres szöveget nem tudok megjegyezni.";
+    public const string MemoryTooLong = "Ez túl hosszú, legfeljebb {0} karakter lehet.";
+    public const string MemorySecret = "Ebben jelszó, kártyaszám, bankszámlaszám vagy kulcs van. Ilyet nem jegyzek meg.";
+    public const string CoreFull = "A szabályok együtt legfeljebb {0} karakteresek lehetnek, mert minden feladatnál elolvassa őket mindenki. Rövidíts vagy vonj vissza egyet.";
+    public const string MemoryGone = "Nincs ilyen számú bejegyzés.";
+    public const string MemoryHasNewer = "Ezt nem tudom visszahozni, mert újabb változat van helyette, vagy már törlődött.";
+    public const string MemoryOften = "Ezt mostanában sokszor használtuk: „{0}” Ha maradjon meg végleg, írd ezt: /megjegyez {1}";
+    public const string MemorySaved = "Megjegyeztem (#{0}): {1}";
+    public const string MemoryForgotten = "Elfelejtettem (#{0}).";
+    public const string RuleSaved = "Mostantól ez szabály (#{0}): {1}";
+    public const string RuleHelp = "Új szabály: /szabaly és a szövege. Meglévő átírása: /szabaly #12 és az új szöveg.";
+    public const string NoRules = "Még nincs szabályod.";
+    public const string MemoryNothing = "Még semmit nem jegyeztünk meg.";
+    public const string MemoryCommandHelp = "Írd mögé a bejegyzés számát is, a /memoria listában találod.";
+    public const string WritingGuide = "Veronika hangnem-útmutatója";
+    public const string CodeGuide = "Bálint kódstílus-útmutatója";
+    public const string StyleNeedsMail = "Ehhez a Gmail-fiókodat kell bekötni a Beállításokban.";
+    public const string StyleNoFolder = "Nem találom ezt a mappát.";
+    public const string StyleUnderWay = "Már készül egy útmutató, vagy az Irodában vár rád. Előbb azt zárd le.";
+    public const string StyleFewLetters = "Kevés olyan elküldött levelet találtam, amit te írtál. Legalább három kell.";
+    public const string StyleNoCode = "Ebben a mappában nem találtam olyan kódot, amiből tanulni lehet.";
+    public const string StyleFailed = "Nem készült el az útmutató: {0}\nHa válaszolsz, újra megpróbálom.";
+
+    public const string FromOwner = "tulajdonos";
+    public const string WorkWith = "Dokumentum: {0}";
+    public const string MadeFor = "A(z) {0} számú dokumentumhoz készült.";
+    public const string SameFile = "Ezt a fájlt már iktattam, nem kapott új számot: {0}. A száma: {1}.";
+    public const string FileStuck = "Nem tudtam átvenni a sendboxból ezt a fájlt: {0}. {1} Ott marad, később újra próbálom.";
+    public const string FileLost = "Nem találom a(z) {0} számú dokumentum fájlját a gépen, ezért nem került az irattárba: {1}. Ha megvan, add át újra Briginek.";
+    public const string NoFile = "Ennek a dokumentumnak nincs meg a fájlja.";
+    public const string CopyChanged = "Módosított másolat: {0}";
+    public const string CopyQuestion = "A(z) {0} előkeresett másolatát módosítottad, ezért nem töröltem. Mi legyen vele? Itt van: {1}\n\nAz eredeti változatlanul az irattárban van.";
+    public const string NasNotSet = "Még nincs beállítva a NAS. Az OwnCompany beállításaiban tudod megadni.";
+    public const string NasNotHome = "Ez nem otthoni hálózati IP-cím. Ilyet adj meg: 192.168.1.10";
+    public const string NasNeedsShare = "Add meg a megosztott mappa nevét is, perjel nélkül.";
+    public const string NasSilent = "A NAS nem válaszol ezen a címen. Nézd meg, hogy be van-e kapcsolva, és engedélyezve van-e rajta az SMB 2 vagy 3. Ha a macOS a helyi hálózat elérésére kért engedélyt, azt is meg kell adnod.";
+    public const string NasBadLogin = "A NAS nem fogadta el a felhasználónevet vagy a jelszót.";
+    public const string NasNoShare = "Nincs ilyen megosztott mappa a NAS-on: {0}";
+    public const string NasNoRight = "Ennek a felhasználónak nincs írási joga a megosztott mappában.";
+    public const string NasFull = "Betelt a NAS.";
+    public const string NasBadCopy = "A másolat nem egyezik az eredetivel.";
+    public const string NasProblem = "A NAS hibát jelzett: {0}";
+    public const string NasDown = "Egy napja nem sikerül elérnem a NAS-t. A dokumentumok addig a gépeden maradnak. {0}";
     public const string NoSubject = "(nincs tárgy)";
+
+    public static string LevelName(MemoryLevel level) => level switch
+    {
+        MemoryLevel.Core => "Szabályok",
+        MemoryLevel.LongTerm => "Tartós",
+        _ => "Átmeneti"
+    };
 
     public static string KindName(OfficeItemKind? kind) => kind switch
     {

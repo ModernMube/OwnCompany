@@ -3,7 +3,17 @@ using System.Text.Json;
 namespace OwnCompany.Worker.Setup;
 
 /// <summary>What the setup found out. No secrets in here.</summary>
-public record SetupData(long OwnerId = 0, string? BotName = null, bool IsDone = false, string? MailAddress = null, DateTime? MailSince = null);
+public record SetupData(long OwnerId = 0, string? BotName = null, bool IsDone = false, string? MailAddress = null, DateTime? MailSince = null)
+{
+    public bool CanSend { get; init; }
+    public bool HasCalendar { get; init; }
+    public string? CalendarAccount { get; init; }
+    public string? CalendarId { get; init; }
+    public string? NasAddress { get; init; }
+    public string? NasShare { get; init; }
+    public string? NasUser { get; init; }
+    public DateTime? NasDownSince { get; init; }
+}
 
 /// <summary>Keeps it in setup.json in the data folder.</summary>
 public class SetupStore

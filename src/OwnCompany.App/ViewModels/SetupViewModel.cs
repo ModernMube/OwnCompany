@@ -14,7 +14,8 @@ public partial class SetupViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Statement), nameof(IsClaudeMissing), nameof(CanSignIn), nameof(IsSigningIn), nameof(IsClaudeReady), nameof(ClaudeLine), nameof(ClaudeError),
         nameof(IsBotMissing), nameof(IsPairing), nameof(IsBotReady), nameof(TelegramLine), nameof(TelegramError), nameof(PairLink), nameof(PairCode), nameof(FinishText),
-        nameof(HasMail), nameof(IsClientMissing), nameof(CanOpenGmail), nameof(IsOpeningGmail), nameof(IsGmailReady), nameof(GmailError), nameof(GmailLine), nameof(GmailPage))]
+        nameof(HasMail), nameof(IsClientMissing), nameof(CanOpenGmail), nameof(IsOpeningGmail), nameof(IsGmailReady), nameof(GmailError), nameof(GmailLine), nameof(GmailPage),
+        nameof(NeedsCalendar), nameof(NeedsSending), nameof(NeedsSignIn), nameof(HasCalendar), nameof(CalendarError), nameof(HasNas), nameof(IsNasReady), nameof(IsEnteringNas), nameof(NasLine), nameof(NasError))]
     [NotifyCanExecuteChangedFor(nameof(FinishCommand))]
     private SetupStatus? _status;
 
@@ -25,6 +26,26 @@ public partial class SetupViewModel : ObservableObject
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ConnectBotCommand))]
     private string _token = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNasReady), nameof(IsEnteringNas))]
+    private bool _isChangingNas;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ConnectNasCommand))]
+    private string _nasAddress = "";
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ConnectNasCommand))]
+    private string _nasShare = "";
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ConnectNasCommand))]
+    private string _nasUser = "";
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ConnectNasCommand))]
+    private string _nasPassword = "";
 
     [ObservableProperty] private string _message = "";
 
@@ -74,8 +95,54 @@ public partial class SetupViewModel : ObservableObject
     public bool IsOpeningGmail => _mail == MailState.SigningIn;
     public bool IsGmailReady => _mail == MailState.Connected;
     public string GmailError => Status?.Mail?.Error ?? "";
-    public string GmailLine => $"Összekötve: {Status?.Mail?.Address}. A program csak olvasni tudja a leveleidet, küldeni és törölni nem.";
+    public string GmailLine => $"Összekötve: {Status?.Mail?.Address}. " + (Status?.Mail?.CanSend == true
+        ? "A program olvassa a leveleidet, és azt küldi el, amit az Irodában jóváhagysz. Törölni és módosítani nem tud."
+        : "A program csak olvasni tudja a leveleidet, küldeni és törölni nem.");
     public Uri? GmailPage => Status?.Mail?.SignInUrl is { } _url ? new Uri(_url) : null;
+
+    public bool HasCalendar => IsGmailReady && Status?.Calendar?.IsOn == true;
+    public bool NeedsCalendar => IsGmailReady && Status?.Calendar?.IsOn == false;
+    public bool NeedsSending => IsGmailReady && Status?.Mail?.CanSend == false;
+    public bool NeedsSignIn => NeedsCalendar || NeedsSending;
+    public string CalendarError => Status?.Calendar?.Error ?? "";
+
+    private NasStatus? _nas => Status?.Nas;
+
+    public bool HasNas => IsClaudeReady && _nas != null;
+    public bool IsNasReady => _nas?.Address != null && !IsChangingNas;
+    public bool IsEnteringNas => !IsNasReady;
+    public string NasError => _nas?.Error ?? "";
+    public string NasLine => $"Összekötve: {_nas?.Address}, {_nas?.Share} megosztás, {_nas?.User} felhasználó."
+        + (_nas?.Seen == null ? "" : $" Utoljára elérve: {Words.When(_nas.Seen.Value)}.");
+
+    /// <summary>The password only goes to the worker, and only stays here if it has to be corrected.</summary>
+    [RelayCommand(CanExecute = nameof(CanConnectNas))]
+    private async Task ConnectNas()
+    {
+        await _do(async () =>
+        {
+            await _client.ConnectNas(new NasLogin(NasAddress, NasShare, NasUser, NasPassword));
+            Status = await _client.Setup(false);
+        });
+        if (Message != "" || NasError != "") return;
+        NasPassword = "";
+        IsChangingNas = false;
+    }
+
+    private bool CanConnectNas() => new[] { NasAddress, NasShare, NasUser, NasPassword }.All(t => !string.IsNullOrWhiteSpace(t));
+
+    [RelayCommand]
+    private void ChangeNas()
+    {
+        IsChangingNas = !IsChangingNas;
+        NasAddress = _nas?.Address ?? "";
+        NasShare = _nas?.Share ?? "";
+        NasUser = _nas?.User ?? "";
+        NasPassword = "";
+    }
+
+    [RelayCommand]
+    private Task ForgetNas() => _do(_client.ForgetNas);
 
     public Task TakeGoogleClient(string json) => _do(() => _client.SetGoogleClient(json));
 

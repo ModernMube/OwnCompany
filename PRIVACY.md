@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Effective from 25 December 2026
+Effective from 26 December 2026
 
 This policy describes what data the OwnCompany program handles, where it keeps it and who it passes it on to.
 
@@ -8,9 +8,10 @@ This policy describes what data the OwnCompany program handles, where it keeps i
 
 - The program runs on your own machine and keeps your data there. The developer receives none of it and has no access to it.
 - There are no ads, no tracking and no usage statistics in the program.
-- It relies on outside services to do its work: Claude, Telegram and Gmail. You connect to these with your own account or bot.
-- The program sends the text of some of your letters to Claude so that they can be sorted.
-- It can only read your Gmail account. It doesn't send, delete or change any mail in it.
+- It relies on outside services to do its work: Claude, Telegram, Gmail and Google Calendar. You connect to these with your own account or bot.
+- The program sends the text of some of your letters and files to Claude so that they can be sorted.
+- It reads your Gmail account, and sends a letter from it only after you approved that letter. It doesn't delete or change any mail.
+- It writes deadlines into a Google calendar of its own. It can't see your other calendars.
 
 ## Who is responsible for the data?
 
@@ -27,9 +28,13 @@ The developer (ModernMube) provides the program, runs no service for it and does
 | Tasks, notes, deadlines, reminders | organising the work | database on your machine |
 | Messages exchanged on Telegram | answering you and remembering the conversation | database on your machine, temporarily in the relay |
 | Incoming mail: sender, subject, text, attachments, time | sorting letters, registering and searching the ones that matter | database and `documents` folder on your machine |
+| Files you hand over in the app or put in the `sendbox` folder of your NAS: name, content, time | registering, searching and archiving them | database and daily folder (`~/OwnCompany/Iroda`) on your machine, after closing on your NAS |
+| Letters you write or approve: recipient, subject, text, time | sending and registering them | database and daily folder on your machine, then your NAS |
+| Finished work you accepted | registering and archiving it | database and daily folder on your machine, then your NAS |
 | Your Gmail address, your Telegram ID, the name of the bot | setting up the connections | on your machine |
-| The bot token, the Google client details and the Gmail access | signing in | the Keychain on macOS, elsewhere a file only you can read |
+| The bot token, the Google client details, the Google access and the password of the NAS | signing in | the Keychain on macOS, elsewhere a file only you can read |
 | Names, pictures and instructions you give to the colleagues (the program's AI agents) | customisation | database on your machine |
+| What you ask the colleagues to remember, your rules, and the guides to your writing and coding style | working the way you like it | database on your machine |
 | Audit log and token usage | keeping track of what happened | database on your machine |
 | Error log | troubleshooting | `logs` folder on your machine |
 
@@ -46,11 +51,17 @@ The colleagues work through the Claude Code program, on your own Claude subscrip
 needs:
 
 - your requests and the latest part of the conversation,
-- the descriptions and results of tasks,
+- the descriptions and results of tasks, with the drafts of letters,
 - the sender, subject, time, attachment names and the beginning of the text of letters waiting to be sorted,
-- a longer part of a letter if a task is about it, or if the program has to find a letter.
+- the name and the beginning of the text of files waiting to be sorted,
+- your rules, and what's remembered and seems to matter for the task,
+- if you ask for a style guide: the beginning of at most 25 letters you sent, without quoted text and long numbers, or of 8 source files from the folder
+  you picked,
+- the drafts you changed together with what you sent in the end, once there are a few of them, to improve the guide,
+- a longer part of a letter or a file if a task is about it, or if the program has to find one.
 
-The program doesn't send the contents of attachments. Letters that Gmail put under Promotions, Social or Forums are
+The program doesn't send the contents of attachments. Of files it sends the text it can read from text, PDF, Word (docx) and Excel (xlsx)
+files, and only the name of any other. Letters that Gmail put under Promotions, Social or Forums are
 neither downloaded nor sent to Claude.
 
 How long Anthropic keeps the data, and whether it uses it to improve its models, depends on the type and the privacy settings of your
@@ -61,22 +72,39 @@ Claude account. You can check these in Claude's settings. Claude Code itself may
 ### Telegram
 
 If you set up Telegram, the messages between you and your bot pass through Telegram's servers. Notifications can include the subjects
-of letters and the titles of tasks. Conversations with bots are not end-to-end encrypted, so don't write passwords or other secrets in
+and recipients of letters and the titles of tasks, and the names of files. Conversations with bots are not end-to-end encrypted, so don't write passwords or other secrets in
 them. The program only processes messages from the owner and drops those from anyone else.
 
 [Telegram's privacy policy](https://telegram.org/privacy)
 
 ### Gmail (Google)
 
-If you connect your mailbox, the program only asks for permission to read it (`gmail.readonly`). It downloads incoming mail starting
+If you connect your mailbox, the program asks for permission to read it (`gmail.readonly`) and to send mail from it (`gmail.send`). It downloads incoming mail starting
 from two days before the connection was made, except what Gmail put under Promotions, Social or Forums. Letters that Brigi
 sorts as news or ads are deleted from your machine right after that. Only their Gmail ID, their time and your Gmail address are kept, so
 that they aren't downloaded again. A letter you sort as news or an ad yourself only disappears from the list.
 
-The program uses data from Gmail only to register, sort and search letters, and for the tasks related to them. It doesn't use this data
+A letter is sent only after you press the send button for it, with the recipient, subject and text you see there. It goes out through Gmail, so it's also
+among the sent letters of your account. If it isn't certain whether a letter went out, the program looks for it among your recently sent letters.
+
+If you ask for a style guide, it reads your latest sent letters. These aren't stored, only the guide made from them.
+
+The program uses data from Gmail only to register, sort, search, answer and send letters, to learn your style if you ask for it, and for the tasks related to them. It doesn't use this data
 for advertising and doesn't sell it. The data leaves your machine only as described above, to Claude and Telegram.
 
+### Google Calendar
+
+If you allow it at the sign-in, the program makes a calendar called "OwnCompany határidők" in your Google account, and writes the title and the
+deadline of open tasks into it. A title can contain the subject of a letter or the name of a file. The permission it asks for
+(`calendar.app.created`) only covers calendars it made itself. It never invites anybody to these events.
+
 [Google's privacy policy](https://policies.google.com/privacy)
+
+### Your NAS
+
+If you set one up, documents are copied to the shared folder you gave, over your home network. The program only accepts private network
+addresses. It takes files out of the `sendbox` folder there, and deletes them from it once they're safely on your machine. Who else can open the
+shared folder depends on the settings of the NAS.
 
 ### Your own server
 
@@ -91,6 +119,11 @@ policies give the details.
 
 - **On your machine:** tasks, letters, conversations and the audit log stay until you delete them. The program doesn't delete any of
   them by itself, except the letters Brigi sorts as news or ads.
+- **Memory:** temporary notes are forgotten after 14 days without use, everything else when you say so. Forgotten entries are deleted 30 days
+  later. Your rules are an exception, their old versions are kept.
+- **Files:** a day after a document is closed, its file moves to the NAS and is deleted from your machine. Its text stays in the database for the
+  search. Without a NAS files stay on your machine. The program never deletes anything from the `inbox` and `outbox` folders.
+- **In the calendar:** deadlines of finished tasks stay there with a tick, those of rejected ones are deleted.
 - **In the relay:** the text of delivered messages is deleted after 7 days by default. The ID and time of sent messages are kept, so
   that nothing goes out twice.
 - **Error log:** files for at most 30 days are kept.
@@ -101,7 +134,11 @@ policies give the details.
 - **Disconnecting Gmail:** use the "Leválasztom a postafiókot" (Disconnect the mailbox) button in the settings ("Beállítások"). The
   program then deletes its access and asks Google to revoke it too. You can check this in your
   [Google Account](https://myaccount.google.com/connections). Letters that were already downloaded stay on your machine.
-- **Deleting all local data:** stop the company with the "Leállítás" (Stop) button, then delete the data folder. On macOS, also delete
+- **Memory:** open the entry in the Memória room and press "Elfelejtjük" (Forget it), or send `/felejt` and its number on Telegram.
+- **Calendar:** delete the "OwnCompany határidők" calendar in Google Calendar. While the calendar access is on, the program makes a new
+  one, so disconnect the mailbox first.
+- **NAS:** the "Leválasztom a NAS-t" (Disconnect the NAS) button deletes the password. Documents on the NAS can be deleted there.
+- **Deleting all local data:** stop the company with the "Leállítás" (Stop) button, then delete the data folder and `~/OwnCompany`. On macOS, also delete
   the entries named `OwnCompany` from the Keychain.
 - **Your own server:** stop the service, then delete its database (`/var/lib/owncompany-relay`) and its settings
   (`/etc/owncompany-relay.env`).
@@ -112,7 +149,8 @@ The program currently has no way to permanently delete a single letter or task.
 ## Artificial intelligence
 
 Letters and tasks are processed by artificial intelligence, so the sorting, a summary or a deadline can be wrong. Check anything
-important in the original letter. The program doesn't send mail, publish anything or make payments in your name.
+important in the original letter. The same goes for the drafts of letters, so read them before you send them. The
+program doesn't send mail without your approval, and doesn't publish anything or make payments in your name.
 
 ## Rights
 

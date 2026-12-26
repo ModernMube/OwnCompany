@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace OwnCompany.Worker.Setup;
 
-/// <summary>The place of the bot token and the Google sign-in: the macOS Keychain, elsewhere a file only this user can read.</summary>
+/// <summary>The place of the bot token, the Google sign-in and the NAS password: the macOS Keychain, elsewhere a file only this user can read.</summary>
 public class Secrets
 {
     private readonly WorkerOptions _options;

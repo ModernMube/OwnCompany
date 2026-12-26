@@ -19,6 +19,20 @@ public class WorkerOptions
 
     /// <summary>How often we look into the mailbox.</summary>
     public int MailMinutes { get; set; } = 10;
+
+    /// <summary>If a letter may or may not have gone out, how long to wait before each look among the sent ones.</summary>
+    public double SentCheckSeconds { get; set; } = 15;
+
+    /// <summary>How often the memory gets tidied.</summary>
+    public double MemorySeconds { get; set; } = 60;
+
+    /// <summary>Where the daily folders are. Empty means OwnCompany/Iroda in the user's home, out of reach of iCloud.</summary>
+    public string OfficePath { get; set; } = "";
+
+    /// <summary>How often we look into the sendbox, and how long a closed document stays on this machine.</summary>
+    public int NasSeconds { get; set; } = 60;
+    public double ArchiveHours { get; set; } = 24;
+    public int NasPort { get; set; } = 445;
     public RelayLink Relay { get; set; } = new RelayLink();
 
     /// <summary>Where the 'claude' program is. Null means we look for it.</summary>
@@ -34,6 +48,10 @@ public class WorkerOptions
     public string? GoogleUrl { get; set; }
 
     public TimeZoneInfo Zone => TimeZoneInfo.FindSystemTimeZoneById(TimeZone);
+
+    public string OfficeFolder => OfficePath != "" ? OfficePath
+        : DataPath != "" ? Path.Combine(DataPath, "Iroda")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "OwnCompany", "Iroda");
 
     public string DataFolder => DataPath != "" ? DataPath
         : CompanyPaths.DataFolder;

@@ -22,6 +22,10 @@ public partial class MainViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsInWorkspace))]
     private bool _isInRegistry;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsInWorkspace))]
+    private bool _isInMemory;
+
     [ObservableProperty] private bool _isOffline;
     [ObservableProperty] private bool _isWriting;
     [ObservableProperty] private string _warning = "";
@@ -43,7 +47,7 @@ public partial class MainViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(SendRequestCommand))]
     private string _newTitle = "";
 
-    public bool IsInWorkspace => !IsInOffice && !IsInRegistry;
+    public bool IsInWorkspace => !IsInOffice && !IsInRegistry && !IsInMemory;
     public bool IsWorking => !IsSettingUp;
     public bool HasQuota => Quota?.FiveHour != null && Quota.Weekly != null;
     public double FiveHourUsed => (Quota?.FiveHour?.Used ?? 0) * 100;
@@ -58,6 +62,7 @@ public partial class MainViewModel : ObservableObject
     public OfficeViewModel Office { get; }
     public WorkspaceViewModel Workspace { get; }
     public RegistryViewModel Registry { get; }
+    public MemoryViewModel Memory { get; }
 
     public event Action? Stopped;
 
@@ -71,14 +76,22 @@ public partial class MainViewModel : ObservableObject
         Office = new OfficeViewModel(client, Refresh);
         Workspace = new WorkspaceViewModel(client, Refresh);
         Registry = new RegistryViewModel(client);
+        Memory = new MemoryViewModel(client);
     }
 
-    partial void OnIsInOfficeChanged(bool value) { if (value) IsInRegistry = false; }
+    partial void OnIsInOfficeChanged(bool value) { if (value) IsInRegistry = IsInMemory = false; }
 
     async partial void OnIsInRegistryChanged(bool value)
     {
         if (!value) return;
-        IsInOffice = false;
+        IsInOffice = IsInMemory = false;
+        await Refresh();
+    }
+
+    async partial void OnIsInMemoryChanged(bool value)
+    {
+        if (!value) return;
+        IsInOffice = IsInRegistry = false;
         await Refresh();
     }
 
@@ -115,6 +128,7 @@ public partial class MainViewModel : ObservableObject
             await Workspace.Update(_work, _staff, _isNew);
             Registry.Mail = _setup.Mail;
             if (IsInRegistry) await Registry.Update();
+            if (IsInMemory) await Memory.Update();
             IsOffline = false;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)

@@ -16,13 +16,21 @@ public class MailSignedOutException : Exception
     public MailSignedOutException() : base("Gmail access is gone") { }
 }
 
+/// <summary>Google said no to the letter, so it surely didn't go out.</summary>
+public class MailRefusedException : Exception
+{
+    public MailRefusedException(string message) : base(message) { }
+}
+
 /// <summary>
-/// The way into the owner's Gmail. We only ask Google for reading, so no bug and no agent could send, delete or change
-/// anything in the mailbox. The sign-in happens in the owner's browser, we never see the password.
+/// The way into the owner's Google account. We may read the mailbox and send from it, but no bug and no agent could delete or change
+/// anything in there. Send is for the OutboundGate alone. Of calendars we only get at the one we made. The sign-in happens in the owner's browser, we never see the password.
 /// </summary>
 public class MailLink : IDisposable
 {
     private const string _scope = "https://www.googleapis.com/auth/gmail.readonly";
+    private const string _sendScope = "https://www.googleapis.com/auth/gmail.send";
+    private const string _calendarScope = "https://www.googleapis.com/auth/calendar.app.created";
     private readonly Secrets _secrets;
     private readonly SetupStore _setup;
     private readonly WorkerOptions _options;
@@ -48,6 +56,7 @@ public class MailLink : IDisposable
     }
 
     public bool IsConnected => _client != null && _refreshToken != null;
+    public bool CanSend => IsConnected && _setup.Data.CanSend;
     public string Account => _setup.Data.MailAddress ?? "";
     public DateTime? Checked { get; set; }
 
@@ -56,7 +65,7 @@ public class MailLink : IDisposable
 
     public MailStatus Status => new MailStatus(
         _client == null ? MailState.Missing : _signInUrl != null ? MailState.SigningIn : _refreshToken == null ? MailState.SignedOut : MailState.Connected,
-        _setup.Data.MailAddress, _signInUrl, _error, Checked);
+        _setup.Data.MailAddress, _signInUrl, _error, Checked, CanSend);
 
     /// <summary>Takes the json downloaded from Google. Only the two fields we need are kept, the addresses in it aren't trusted.</summary>
     public void SetClient(string json)
@@ -105,7 +114,7 @@ public class MailLink : IDisposable
 
         _error = null;
         _signInUrl = (_options.GoogleUrl ?? "https://accounts.google.com") + "/o/oauth2/v2/auth?response_type=code&access_type=offline&prompt=consent&code_challenge_method=S256"
-            + $"&client_id={Uri.EscapeDataString(_client.Value.id)}&redirect_uri={Uri.EscapeDataString(_back)}&scope={Uri.EscapeDataString(_scope)}&state={_state}"
+            + $"&client_id={Uri.EscapeDataString(_client.Value.id)}&redirect_uri={Uri.EscapeDataString(_back)}&scope={Uri.EscapeDataString(_scope + " " + _sendScope + " " + _calendarScope)}&state={_state}"
             + "&code_challenge=" + _base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(_verifier)));
         _ = _finishSignIn(_page, _back, _verifier, _answer.Task, _outcome, _clock);
         return _signInUrl;
@@ -117,7 +126,7 @@ public class MailLink : IDisposable
         string? _old = _refreshToken;
         _signIn?.Cancel();
         _dropAccess();
-        _setup.Change(s => s with { MailAddress = null });
+        _setup.Change(s => s with { MailAddress = null, CanSend = false, HasCalendar = false });
         _error = null;
         if (_old == null) return;
         try
@@ -141,11 +150,79 @@ public class MailLink : IDisposable
             if (_response.StatusCode == HttpStatusCode.NotFound) return null;
             string _text = await _response.Content.ReadAsStringAsync(token);
             if (_response.StatusCode == HttpStatusCode.Unauthorized) _accessToken = null;
-            if (_response.StatusCode == HttpStatusCode.Forbidden && (_text.Contains("accessNotConfigured") || _text.Contains("SERVICE_DISABLED"))) throw new HttpRequestException(Texts.GmailApiOff);
+            if (_isApiOff(_response, _text)) throw new HttpRequestException(Texts.GmailApiOff);
             _response.EnsureSuccessStatusCode();
             return JsonNode.Parse(_text);
         }
     }
+
+    /// <summary>
+    /// Hands over a finished mail and gives back its id. MailRefusedException means it didn't go out, any other exception means that
+    /// we can't know.
+    /// </summary>
+    public async Task<string> Send(byte[] raw, string? threadId, CancellationToken token)
+    {
+        try
+        {
+            if (_accessToken == null || DateTime.UtcNow > _accessEnds) await _renew(token);
+        }
+        catch (MailSignedOutException)
+        {
+            throw new MailRefusedException(Texts.GmailExpired);
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested)
+        {
+            throw new MailRefusedException(string.Format(Texts.GmailDown, ex.Message));
+        }
+        JsonObject _body = new JsonObject { ["raw"] = _base64Url(raw) };
+        if (threadId != null) _body["threadId"] = threadId;
+        HttpRequestMessage _request = new HttpRequestMessage(HttpMethod.Post, (_options.GoogleUrl ?? "https://gmail.googleapis.com") + "/gmail/v1/users/me/messages/send");
+        _request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+        _request.Content = new StringContent(_body.ToJsonString(), Encoding.UTF8, "application/json");
+        try
+        {
+            //Once it's on its way it has to get there, even if we're just being stopped
+            using (HttpResponseMessage _response = await _http.SendAsync(_request, CancellationToken.None))
+            {
+                string _text = await _response.Content.ReadAsStringAsync(CancellationToken.None);
+                if (_response.StatusCode == HttpStatusCode.Unauthorized) _accessToken = null;
+                if ((int)_response.StatusCode is >= 400 and < 500 and not 408)
+                    throw new MailRefusedException(_isApiOff(_response, _text) ? Texts.GmailApiOff : string.Format(Texts.LetterRefused, (int)_response.StatusCode));
+                _response.EnsureSuccessStatusCode();
+                return JsonNode.Parse(_text)!["id"]!.ToString();
+            }
+        }
+        catch (HttpRequestException ex) when (ex.HttpRequestError is HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError)
+        {
+            throw new MailRefusedException(string.Format(Texts.GmailDown, ex.Message));
+        }
+    }
+
+    /// <summary>Path is relative to the Calendar API. Missing and gone are both NotFound, an event deleted twice isn't an error either.</summary>
+    public async Task<HttpStatusCode> Calendar(HttpMethod method, string path, JsonNode? body, CancellationToken token) => (await _calendar(method, path, body, token)).status;
+
+    public async Task<string> CreateCalendar(string name, string timeZone, CancellationToken token)
+        => (await _calendar(HttpMethod.Post, "calendars", new JsonObject { ["summary"] = name, ["timeZone"] = timeZone }, token)).json!["id"]!.ToString();
+
+    private async Task<(HttpStatusCode status, JsonNode? json)> _calendar(HttpMethod method, string path, JsonNode? body, CancellationToken token)
+    {
+        if (_accessToken == null || DateTime.UtcNow > _accessEnds) await _renew(token);
+        HttpRequestMessage _request = new HttpRequestMessage(method, (_options.GoogleUrl ?? "https://www.googleapis.com") + "/calendar/v3/" + path);
+        _request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+        if (body != null) _request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+        using (HttpResponseMessage _response = await _http.SendAsync(_request, token))
+        {
+            if (_response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone) return (HttpStatusCode.NotFound, null);
+            string _text = await _response.Content.ReadAsStringAsync(token);
+            if (_response.StatusCode == HttpStatusCode.Unauthorized) _accessToken = null;
+            if (_isApiOff(_response, _text)) throw new HttpRequestException(Texts.CalendarApiOff);
+            _response.EnsureSuccessStatusCode();
+            return (_response.StatusCode, _text == "" ? null : JsonNode.Parse(_text));
+        }
+    }
+
+    private static bool _isApiOff(HttpResponseMessage response, string text)
+        => response.StatusCode == HttpStatusCode.Forbidden && (text.Contains("accessNotConfigured") || text.Contains("SERVICE_DISABLED"));
 
     public void Dispose()
     {
@@ -160,15 +237,24 @@ public class MailLink : IDisposable
             string _code = await answer.WaitAsync(clock.Token) ?? throw new HttpRequestException("access_denied");
             JsonNode _tokens = await _askTokens(clock.Token, ("grant_type", "authorization_code"), ("code", _code), ("code_verifier", verifier), ("redirect_uri", back));
             string _refresh = _tokens["refresh_token"]?.ToString() ?? "";
-            if (_tokens["scope"]?.ToString().Split(' ').Contains(_scope) != true || !Regex.IsMatch(_refresh, @"^[\w./~+=-]+\z")) { _error = Texts.GmailNoAccess; return; }
+            string[] _allowed = _tokens["scope"]?.ToString().Split(' ') ?? new string[0];
+            if (!_allowed.Contains(_scope) || !Regex.IsMatch(_refresh, @"^[\w./~+=-]+\z")) { _error = Texts.GmailNoAccess; return; }
 
             _takeAccess(_tokens);
             string _address = (await Get("profile", clock.Token))!["emailAddress"]!.ToString();
             _secrets.Save("gmail-token", _refresh);
-            _setup.Change(s => s with { MailAddress = _address, MailSince = s.MailAddress == _address && s.MailSince != null ? s.MailSince : DateTime.UtcNow.AddDays(-2) });
+            _setup.Change(s => s with
+            {
+                MailAddress = _address,
+                MailSince = s.MailAddress == _address && s.MailSince != null ? s.MailSince : DateTime.UtcNow.AddDays(-2),
+                CanSend = _allowed.Contains(_sendScope),
+                HasCalendar = _allowed.Contains(_calendarScope),
+                CalendarAccount = _address,
+                CalendarId = s.CalendarAccount == _address ? s.CalendarId : null,
+            });
             _refreshToken = _refresh;
             _error = null;
-            _log.LogInformation("The mailbox is connected, for reading only");
+            _log.LogInformation("The Google account is connected");
             outcome.TrySetResult(true);
         }
         catch (OperationCanceledException) { }

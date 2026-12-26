@@ -7,6 +7,7 @@ namespace OwnCompany.Core;
 public class CompanyClient : IDisposable
 {
     private readonly HttpClient _http;
+    private readonly HttpClient _patient;
 
     public CompanyClient(string socketPath)
     {
@@ -28,6 +29,10 @@ public class CompanyClient : IDisposable
         _http = new HttpClient(_handler);
         _http.BaseAddress = new Uri("http://worker");
         _http.Timeout = TimeSpan.FromSeconds(10);
+        //Big files and the NAS take their time
+        _patient = new HttpClient(_handler, false);
+        _patient.BaseAddress = _http.BaseAddress;
+        _patient.Timeout = TimeSpan.FromMinutes(10);
     }
 
     /// <summary>Open tasks, and the last few hundred finished ones if asked for.</summary>
@@ -58,12 +63,7 @@ public class CompanyClient : IDisposable
 
     /// <summary>Returns what's wrong with it, null if it went through.</summary>
     public async Task<string?> EditProfile(string id, StaffEdit edit)
-    {
-        HttpResponseMessage _response = await _http.PutAsJsonAsync("/staff/" + id, edit);
-        if (_response.StatusCode == System.Net.HttpStatusCode.BadRequest) return await _response.Content.ReadFromJsonAsync<string>();
-        _response.EnsureSuccessStatusCode();
-        return null;
-    }
+        => await _problem(await _http.PutAsJsonAsync("/staff/" + id, edit));
 
     public async Task Request(OwnerRequest request) => (await _http.PostAsJsonAsync("/work", request)).EnsureSuccessStatusCode();
 
@@ -75,6 +75,20 @@ public class CompanyClient : IDisposable
     public async Task<bool> Cancel(long id) => _done(await _http.PostAsync($"/work/{id}/cancel", null));
 
     public async Task<bool> Edit(long id, WorkEdit edit) => _done(await _http.PutAsJsonAsync($"/work/{id}", edit));
+
+    /// <summary>Makes a letter out of what's on the desk, the owner goes on with it from there.</summary>
+    public async Task<bool> StartLetter(long id) => _done(await _http.PostAsync($"/work/{id}/letter", null));
+
+    public async Task<bool> SaveLetter(long id, LetterEdit letter) => _done(await _http.PutAsJsonAsync($"/work/{id}/letter", letter));
+
+    /// <summary>The owner's approval, the worker sends it from here on. Returns what's wrong with it, null if nothing.</summary>
+    public async Task<string?> SendLetter(long id, LetterEdit letter)
+    {
+        HttpResponseMessage _response = await _http.PostAsJsonAsync($"/work/{id}/send", letter);
+        if (_response.StatusCode == System.Net.HttpStatusCode.BadRequest) return await _response.Content.ReadFromJsonAsync<string>();
+        _done(_response);
+        return null;
+    }
 
     /// <summary>With fresh=false the Claude part can be a minute old.</summary>
     public async Task<SetupStatus> Setup(bool fresh) => (await _http.GetFromJsonAsync<SetupStatus>($"/setup?fresh={fresh}"))!;
@@ -91,18 +105,39 @@ public class CompanyClient : IDisposable
 
     public async Task ForgetGmail() => (await _http.PostAsync("/setup/gmail/forget", null)).EnsureSuccessStatusCode();
 
-    /// <summary>Newest first. Search looks into the letters too.</summary>
-    public async Task<List<RegistryEntry>> Registry(string search, LetterKind? kind)
-        => (await _http.GetFromJsonAsync<List<RegistryEntry>>($"/registry?search={Uri.EscapeDataString(search)}&kind={kind}"))!;
+    /// <summary>Tries it out, and keeps it if it works. How it went is in the setup status.</summary>
+    public async Task ConnectNas(NasLogin login) => (await _patient.PostAsJsonAsync("/setup/nas", login)).EnsureSuccessStatusCode();
 
-    public async Task<Letter?> Letter(long id)
+    public async Task ForgetNas() => (await _http.PostAsync("/setup/nas/forget", null)).EnsureSuccessStatusCode();
+
+    /// <summary>Newest first. Search looks into the documents too, null means any.</summary>
+    public async Task<List<RegistryEntry>> Registry(string search, LetterKind? kind = null, DocumentType? type = null, DocumentStatus? status = null, DocumentDirection? direction = null)
     {
-        HttpResponseMessage _response = await _http.GetAsync($"/registry/{id}");
-        return _response.IsSuccessStatusCode ? await _response.Content.ReadFromJsonAsync<Letter>() : null;
+        string _filter = string.Concat(new (string name, object? value)[] { ("kind", kind), ("type", type), ("status", status), ("direction", direction) }.Where(f => f.value != null).Select(f => $"&{f.name}={f.value}"));
+        return (await _http.GetFromJsonAsync<List<RegistryEntry>>($"/registry?search={Uri.EscapeDataString(search)}{_filter}"))!;
     }
 
-    /// <summary>The whole mail as it came, attachments included.</summary>
-    public Task<byte[]> LetterFile(long id) => _http.GetByteArrayAsync($"/registry/{id}/file");
+    public async Task<Document?> Document(long id)
+    {
+        HttpResponseMessage _response = await _http.GetAsync($"/registry/{id}");
+        return _response.IsSuccessStatusCode ? await _response.Content.ReadFromJsonAsync<Document>() : null;
+    }
+
+    public async Task<TakenFile> HandIn(string name, Stream content)
+        => (await (await _patient.PostAsync($"/registry/files?name={Uri.EscapeDataString(name)}", new StreamContent(content))).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<TakenFile>())!;
+
+    /// <summary>Gets a copy into today's folder, from the NAS if it's there.</summary>
+    public async Task<FetchedCopy> Fetch(long id)
+        => (await (await _patient.PostAsync($"/registry/{id}/fetch", null)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<FetchedCopy>())!;
+
+    public async Task GiveTask(long id, DocumentTask task) => (await _http.PostAsJsonAsync($"/registry/{id}/task", task)).EnsureSuccessStatusCode();
+
+    public async Task<bool> CloseDocument(long id) => _done(await _http.PostAsync($"/registry/{id}/close", null));
+
+    public async Task<bool> ReopenDocument(long id) => _done(await _http.PostAsync($"/registry/{id}/reopen", null));
+
+    /// <summary>What happens to a copy the owner changed: gets a number of its own, or goes.</summary>
+    public async Task<bool> SettleCopy(long workId, bool keep) => _done(await _patient.PostAsync($"/work/{workId}/copy?keep={keep}", null));
 
     public async Task SetLetterKind(long id, LetterKind kind) => (await _http.PutAsJsonAsync($"/registry/{id}/kind", new LetterKindEdit(kind))).EnsureSuccessStatusCode();
 
@@ -112,7 +147,34 @@ public class CompanyClient : IDisposable
 
     public async Task StopWorker() => (await _http.PostAsync("/stop", null)).EnsureSuccessStatusCode();
 
-    public void Dispose() => _http.Dispose();
+    public async Task<List<MemoryEntry>> Memory() => (await _http.GetFromJsonAsync<List<MemoryEntry>>("/memory"))!;
+
+    /// <summary>Without an id it's a new one. These all return what's wrong, or null.</summary>
+    public async Task<string?> Remember(long? id, MemoryEdit edit)
+        => await _problem(id == null ? await _http.PostAsJsonAsync("/memory", edit) : await _http.PutAsJsonAsync($"/memory/{id}", edit));
+
+    public async Task<string?> KeepMemory(long id) => await _problem(await _http.PostAsync($"/memory/{id}/keep", null));
+
+    public async Task<string?> Forget(long id) => await _problem(await _http.PostAsync($"/memory/{id}/forget", null));
+
+    public async Task<string?> RestoreMemory(long id) => await _problem(await _http.PostAsync($"/memory/{id}/restore", null));
+
+    public async Task<string?> LearnFromMail() => await _problem(await _http.PostAsync("/style/mail", null));
+
+    public async Task<string?> LearnFromCode(string folder) => await _problem(await _http.PostAsJsonAsync("/style/code", new CodeFolder(folder)));
+
+    private static async Task<string?> _problem(HttpResponseMessage response)
+    {
+        if (response.StatusCode == System.Net.HttpStatusCode.BadRequest) return await response.Content.ReadFromJsonAsync<string>();
+        response.EnsureSuccessStatusCode();
+        return null;
+    }
+
+    public void Dispose()
+    {
+        _patient.Dispose();
+        _http.Dispose();
+    }
 
     private static bool _done(HttpResponseMessage response)
     {
