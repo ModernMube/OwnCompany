@@ -26,6 +26,10 @@ public partial class MainViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsInWorkspace))]
     private bool _isInMemory;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsInWorkspace))]
+    private bool _isInFinance;
+
     [ObservableProperty] private bool _isOffline;
     [ObservableProperty] private bool _isWriting;
     [ObservableProperty] private string _warning = "";
@@ -47,7 +51,7 @@ public partial class MainViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(SendRequestCommand))]
     private string _newTitle = "";
 
-    public bool IsInWorkspace => !IsInOffice && !IsInRegistry && !IsInMemory;
+    public bool IsInWorkspace => !IsInOffice && !IsInRegistry && !IsInMemory && !IsInFinance;
     public bool IsWorking => !IsSettingUp;
     public bool HasQuota => Quota?.FiveHour != null && Quota.Weekly != null;
     public double FiveHourUsed => (Quota?.FiveHour?.Used ?? 0) * 100;
@@ -63,6 +67,7 @@ public partial class MainViewModel : ObservableObject
     public WorkspaceViewModel Workspace { get; }
     public RegistryViewModel Registry { get; }
     public MemoryViewModel Memory { get; }
+    public FinanceViewModel Finance { get; }
 
     public event Action? Stopped;
 
@@ -77,21 +82,34 @@ public partial class MainViewModel : ObservableObject
         Workspace = new WorkspaceViewModel(client, Refresh);
         Registry = new RegistryViewModel(client);
         Memory = new MemoryViewModel(client);
+        Finance = new FinanceViewModel(client);
+        Finance.DocumentWanted += no =>
+        {
+            Registry.Search = no;
+            IsInRegistry = true;
+        };
     }
 
-    partial void OnIsInOfficeChanged(bool value) { if (value) IsInRegistry = IsInMemory = false; }
+    partial void OnIsInOfficeChanged(bool value) { if (value) IsInRegistry = IsInMemory = IsInFinance = false; }
 
     async partial void OnIsInRegistryChanged(bool value)
     {
         if (!value) return;
-        IsInOffice = IsInMemory = false;
+        IsInOffice = IsInMemory = IsInFinance = false;
         await Refresh();
     }
 
     async partial void OnIsInMemoryChanged(bool value)
     {
         if (!value) return;
-        IsInOffice = IsInRegistry = false;
+        IsInOffice = IsInRegistry = IsInFinance = false;
+        await Refresh();
+    }
+
+    async partial void OnIsInFinanceChanged(bool value)
+    {
+        if (!value) return;
+        IsInOffice = IsInRegistry = IsInMemory = false;
         await Refresh();
     }
 
@@ -129,6 +147,7 @@ public partial class MainViewModel : ObservableObject
             Registry.Mail = _setup.Mail;
             if (IsInRegistry) await Registry.Update();
             if (IsInMemory) await Memory.Update();
+            if (IsInFinance) await Finance.Update();
             IsOffline = false;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)

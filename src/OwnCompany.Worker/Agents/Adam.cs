@@ -31,6 +31,7 @@ public class Adam : Desk
                     new ToolField("title", "Short title, in Hungarian"),
                     new ToolField("details", "Everything the colleague needs to know"),
                     new ToolField("document", "Registry number of the document it is about, like B-2026/0012. Only if this task isn't about that document itself", false),
+                    new ToolField("project", "Only for code, for {balint}: name of the project it is about".Replace("{balint}", Tools.Staff.NameOf(Staff.Balint)), false),
                     new ToolField("careful", "yes, if it needs more thinking than usual. Costs more tokens", false),
                 },
                 input =>
@@ -41,7 +42,8 @@ public class Adam : Desk
                         ?? throw new ArgumentException($"'{input.Text("assignee")}' is not available");
                     string? _document = input.Optional("document");
                     if (_document != null && Tools.Registry.Read(_document) == null) throw new ArgumentException($"there is no document {_document} in the registry");
-                    _subtasks.Add(new NewWork(input.Text("title"), input.Text("details"), "", "") { RegistryNo = _document, Assignee = _who.Id, DueAt = item.DueAt, IsCareful = input.Optional("careful") == "yes" });
+                    string? _project = _who.Id == Staff.Balint ? _projectFor(item, _subtasks, input.Optional("project")) : null;
+                    _subtasks.Add(new NewWork(input.Text("title"), input.Text("details"), "", "") { RegistryNo = _document, Project = _project, Assignee = _who.Id, DueAt = item.DueAt, IsCareful = input.Optional("careful") == "yes" });
                     return $"{Tools.Staff.NameOf(_who.Id)} gets it when you finish this run. The task comes back to you with the result.";
                 }),
 
@@ -71,6 +73,8 @@ public class Adam : Desk
                         _letter = (input.Optional("to"), input.Optional("subject"), input.Optional("reply_to"));
                         Tools.Letters.Check(item, _letter.to, _letter.answerTo);
                     }
+                    if (_kind == OfficeItemKind.Result && input.Optional("result_of") == null && _before.Any(s => s.Assignee == Staff.Lajos && s.Status == WorkStatus.Closed) && _before.All(s => s.Assignee == Staff.Lajos || s.Status != WorkStatus.Closed))
+                        throw new ArgumentException("what the researcher found goes over word for word with its sources, use result_of");
                     _post = (_kind, input.Optional("result_of") is { } _number ? _resultOf(_before, _number) : input.Text("text"));
                     return "It goes to the office when you finish this run.";
                 }),
@@ -86,6 +90,15 @@ public class Adam : Desk
 
     protected override void GiveUp(WorkItem item, string reason)
         => Tools.Work.ToOffice(item.Id, OfficeItemKind.Question, Staff.Adam, Texts.CantDecide);
+
+    /// <summary>One task is about one project, so that there's one thing to take over at the end.</summary>
+    private string? _projectFor(WorkItem item, List<NewWork> subtasks, string? wanted)
+    {
+        string? _already = Tools.Code.ProjectOf(item.Id) ?? subtasks.FirstOrDefault(s => s.Project != null)?.Project;
+        if (wanted == null) return _already;
+        if (_already != null && _already != wanted) throw new ArgumentException($"this task is about {_already}, another project needs a task of its own");
+        return Tools.Code.Projects.Any(p => p.Name == wanted) ? wanted : throw new ArgumentException($"there is no project '{wanted}'. The owner can add one in the settings");
+    }
 
     private string _resultOf(List<WorkItem> subtasks, string number)
     {
@@ -120,6 +133,7 @@ public class Adam : Desk
         if (Tools.Letters.Get(item.Id) is { } _draft && _notes.All(n => LetterText.Split(n.Text).body != _draft.Body))
             _text.AppendLine($"\n--- The letter as the owner changed it, go on from this one\nTo: {_draft.To}\nSubject: {_draft.Subject}\n\n{_draft.Body}");
 
+        _text.AppendLine($"\n--- Projects {Tools.Staff.NameOf(Staff.Balint)} can work on: {(Tools.Code.Projects.Count == 0 ? "none, the owner can add them in the settings" : string.Join(", ", Tools.Code.Projects.Select(p => p.Name)))}");
         _text.AppendLine("\n--- Colleagues");
         foreach (StaffMember _who in StaffList.All.Where(m => m.Id != Staff.Szintia && m.Id != Staff.Adam))
             _text.AppendLine($"{_who.Id} ({Tools.Staff.NameOf(_who.Id)}): {_who.Skills}. {(_who.IsActive ? $"Available, {_open.Count(w => w.Assignee == _who.Id)} tasks in hand" : "Not available yet")}");

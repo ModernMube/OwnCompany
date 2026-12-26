@@ -1,11 +1,13 @@
 using OwnCompany.Core;
 using OwnCompany.Worker.Agents;
 using OwnCompany.Worker.Claude;
+using OwnCompany.Worker.Code;
 using OwnCompany.Worker.Files;
 using OwnCompany.Worker.Mail;
 using OwnCompany.Worker.Relay;
 using OwnCompany.Worker.Setup;
 using OwnCompany.Worker.Storage;
+using OwnCompany.Worker.Web;
 using Serilog;
 using Serilog.Events;
 
@@ -44,6 +46,10 @@ public static class WorkerApp
         _builder.Services.AddSingleton<LetterDesk>();
         _builder.Services.AddSingleton<MemoryStore>();
         _builder.Services.AddSingleton<StyleBook>();
+        _builder.Services.AddSingleton<BillBook>();
+        _builder.Services.AddSingleton<Sandbox>();
+        _builder.Services.AddSingleton<CodeRoom>();
+        _builder.Services.AddSingleton<WebReader>();
         _builder.Services.AddHostedService<MemoryKeeper>();
         _builder.Services.AddSingleton<RelayClient>();
         _builder.Services.AddSingleton<Secrets>();
@@ -73,9 +79,10 @@ public static class WorkerApp
         _builder.Services.AddHostedService<Szintia>();
         _builder.Services.AddHostedService<Adam>();
         _builder.Services.AddHostedService<Brigi>();
-        //Bálint doesn't get tasks yet, but he can already learn how the owner codes
-        foreach (StaffMember _who in StaffList.All.Where(c => c.Id is Staff.Veronika or Staff.Balint))
-            _builder.Services.AddSingleton<IHostedService>(p => new Colleague(_who, p.GetRequiredService<DeskTools>()));
+        _builder.Services.AddSingleton<IHostedService>(p => new Colleague(StaffList.Of(Staff.Veronika), p.GetRequiredService<DeskTools>()));
+        _builder.Services.AddHostedService<Balint>();
+        _builder.Services.AddHostedService<Zsuzsa>();
+        _builder.Services.AddHostedService<Lajos>();
 
         WebApplication _app = _builder.Build();
         _app.Lifetime.ApplicationStopped.Register(_lock.Dispose);

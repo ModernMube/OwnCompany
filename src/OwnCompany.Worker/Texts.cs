@@ -1,3 +1,4 @@
+using System.Globalization;
 using OwnCompany.Core;
 
 namespace OwnCompany.Worker;
@@ -5,6 +6,8 @@ namespace OwnCompany.Worker;
 /// <summary>Fixed messages to the owner, hence Hungarian.</summary>
 public static class Texts
 {
+    private static readonly CultureInfo _hungarian = CultureInfo.GetCultureInfo("hu-HU");
+
     public const string CantProcess = "Ezt a kérést kétszer próbáltam, de nem sikerült feldolgoznom. Megfogalmaznád másképp?";
     public const string CantDecide = "Kétszer nekifutottam, de nem tudtam eldönteni, hogyan tovább. Mit tegyek vele?";
     public const string ColleagueFailed = "{0} kétszer próbálta, de nem sikerült neki: {1}\nPróbáljuk újra, vagy csináljuk másképp?";
@@ -90,6 +93,42 @@ public static class Texts
     public const string StyleNoCode = "Ebben a mappában nem találtam olyan kódot, amiből tanulni lehet.";
     public const string StyleFailed = "Nem készült el az útmutató: {0}\nHa válaszolsz, újra megpróbálom.";
 
+    public const string CantAnswer = "Nem tudok válaszolni a kérdésre.";
+    public const string NoSourceFor = "Ehhez nem találtam hivatalos forrást: {0}";
+    public const string ResearchCut = "a kutatás a vége előtt megszakadt, lehet, hogy nem teljes";
+    public const string Sources = "Források:";
+
+    public const string RecordInvoice = "Számla: {0}";
+    public const string InvoiceUnclear = "Kétszer is megpróbáltam, de nem tudtam felvenni ezt a számlát. Írd meg, mi a sorszáma, az összege és a határideje, vagy vedd fel te a Pénzügy lapon.";
+    public const string BillRecorded = "Felvettem: {0}";
+    public const string NothingRecorded = "Nem volt mit felvenni: {0}";
+    public const string BillToPay = "{0} felvett egy fizetendő tételt: {1}. Határidő: {2}";
+    public const string NoDue = "nincs megadva";
+    public const string BillDue = "Fizetési határidő közeleg: {0}. Eddig: {1}";
+    public const string BillOverdue = "Lejárt a fizetési határidő: {0}. Eddig kellett volna: {1} Ha már kifizetted, jelöld a Pénzügy lapon.";
+    public const string BillNotIn = "Lejárt a határideje egy kimenő számlának: {0}. Eddig kellett volna megérkeznie: {1}";
+    public const string BillEvent = "Fizetni: {0}";
+    public const string BillInEvent = "Várt bevétel: {0}";
+    public const string BillsToPay = "Fizetendő:";
+    public const string BillsToCome = "Várt bevétel:";
+    public const string NoBills = "Nincs nyitott számla vagy befizetés.";
+    public const string IsLate = "(lejárt)";
+    public const string BillNeedsPartner = "Add meg, kitől jött vagy kinek szól.";
+    public const string BillNeedsAmount = "Az összeg hiányzik vagy nem jó. Csak adónál maradhat üresen.";
+    public const string BillBadCurrency = "A pénznem három betű, például HUF vagy EUR.";
+    public const string BillTwice = "Ez már szerepel a könyvben: {0}.";
+    public const string NoAmount = "összeg nélkül";
+
+    public const string CodeNoGit = "Ez nem git-tároló. Azt a mappát válaszd ki, amelyikben a .git van.";
+    public const string CodeLongCheck = "A parancs egyetlen sor legyen, legfeljebb 300 karakter.";
+    public const string CodeSameName = "Már van egy {0} nevű projekt másik mappából.";
+    public const string CodeUnknown = "Nincs ilyen projekt a Beállításokban: {0}";
+    public const string CodeNoCommit = "Ebben a projektben még nincs commit, vagy nem tudom olvasni: {0}";
+    public const string CodeGone = "Ez a kód már nincs meg, vagy már átvetted.";
+    public const string CodeNotTried = "A program feljegyzése: ezen a változaton nem futott ellenőrzés.";
+    public const string CodeCheckOk = "A program feljegyzése: az ellenőrzés sikeresen lefutott ezen a változaton.";
+    public const string CodeCheckBad = "A program feljegyzése: az ellenőrzés hibával zárult ezen a változaton.";
+
     public const string FromOwner = "tulajdonos";
     public const string WorkWith = "Dokumentum: {0}";
     public const string MadeFor = "A(z) {0} számú dokumentumhoz készült.";
@@ -111,6 +150,9 @@ public static class Texts
     public const string NasProblem = "A NAS hibát jelzett: {0}";
     public const string NasDown = "Egy napja nem sikerül elérnem a NAS-t. A dokumentumok addig a gépeden maradnak. {0}";
     public const string NoSubject = "(nincs tárgy)";
+
+    public static string Money(decimal? amount, string currency)
+        => amount == null ? NoAmount : amount.Value.ToString(amount == decimal.Truncate(amount.Value) ? "N0" : "N2", _hungarian) + " " + (currency == "HUF" ? "Ft" : currency);
 
     public static string LevelName(MemoryLevel level) => level switch
     {

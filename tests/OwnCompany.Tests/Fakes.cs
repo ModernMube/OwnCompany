@@ -112,6 +112,8 @@ public class FakeClaude : FakeServer
     public ConcurrentQueue<string> BrigiScript { get; } = new ConcurrentQueue<string>();
     public ConcurrentQueue<string> VeronikaScript { get; } = new ConcurrentQueue<string>();
     public ConcurrentQueue<string> BalintScript { get; } = new ConcurrentQueue<string>();
+    public ConcurrentQueue<string> ZsuzsaScript { get; } = new ConcurrentQueue<string>();
+    public ConcurrentQueue<string> LajosScript { get; } = new ConcurrentQueue<string>();
     public ConcurrentQueue<JsonNode> Requests { get; } = new ConcurrentQueue<JsonNode>();
 
     /// <summary>Scripted in place of an answer, the model just thinks until the caller leaves.</summary>
@@ -135,7 +137,8 @@ public class FakeClaude : FakeServer
             JsonNode _body = (await JsonNode.ParseAsync(request.Body))!;
             Requests.Enqueue(_body);
             string _prompt = _body["system"]!.ToString();
-            ConcurrentQueue<string> _script = _prompt.StartsWith("You are Ádám") ? AdamScript : _prompt.StartsWith("You are Veronika") ? VeronikaScript : _prompt.StartsWith("You are Brigi") ? BrigiScript : _prompt.StartsWith("You are Bálint") ? BalintScript : Script;
+            ConcurrentQueue<string> _script = _prompt.StartsWith("You are Ádám") ? AdamScript : _prompt.StartsWith("You are Veronika") ? VeronikaScript : _prompt.StartsWith("You are Brigi") ? BrigiScript : _prompt.StartsWith("You are Bálint") ? BalintScript
+                : _prompt.StartsWith("You are Zsuzsa") ? ZsuzsaScript : _prompt.StartsWith("You are Lajos") ? LajosScript : Script;
             bool _hasAnswer = _script.TryDequeue(out string? _answer);
             if (_answer == Never) await Task.Delay(Timeout.Infinite, request.HttpContext.RequestAborted).ContinueWith(t => { });
             return _hasAnswer

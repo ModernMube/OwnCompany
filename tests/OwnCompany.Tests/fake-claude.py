@@ -61,7 +61,8 @@ if bridge:
     rpc("initialize", {"protocolVersion": "2025-11-25", "capabilities": {}})
     bridge.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
     offered = ["mcp__company__" + t["name"] for t in rpc("tools/list", {})["tools"]]
-    assert offered == option("--allowedTools").split(",")
+    built_in = [option("--tools")] if option("--tools") else []
+    assert offered + built_in == option("--allowedTools").split(",")
 
 messages = [{"role": "user", "content": request}]
 while True:
@@ -80,5 +81,13 @@ while True:
     calls = [b for b in answer["content"] if b["type"] == "tool_use"]
     if not calls:
         finish("".join(b.get("text", "") for b in answer["content"]), answer["stop_reason"])
-    results = [{"type": "tool_result", **rpc("tools/call", {"name": c["name"], "arguments": c["input"]})} for c in calls]
+    results = []
+    for c in calls:
+        if c["name"] == "WebSearch":
+            assert c["name"] in built_in
+            found = json.dumps([{"title": "x", "url": u} for u in c["input"]["found"]])
+            results.append({"type": "tool_result", "content": f'Web search results for query: "{c["input"]["query"]}"\n\nLinks: {found}'})
+        else:
+            results.append({"type": "tool_result", **rpc("tools/call", {"name": c["name"], "arguments": c["input"]})})
+    emit(type="user", message={"role": "user", "content": results})
     messages += [{"role": "assistant", "content": answer["content"]}, {"role": "user", "content": results}]

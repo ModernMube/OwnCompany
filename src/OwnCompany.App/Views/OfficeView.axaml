@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:OwnCompany.Core"
              xmlns:vm="using:OwnCompany.App.ViewModels"
              x:Class="OwnCompany.App.Views.OfficeView"
              x:DataType="vm:OfficeViewModel">
@@ -74,6 +75,25 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <StackPanel Spacing="10" IsVisible="{Binding HasCode}">
+              <TextBlock Text="{Binding CodeTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding CodeFacts}" TextWrapping="Wrap" />
+              <Expander Header="Az ellenőrzés kimenete" HorizontalAlignment="Stretch" IsVisible="{Binding Code.CheckOutput.Length, FallbackValue=False}">
+                <ScrollViewer MaxHeight="320" HorizontalScrollBarVisibility="Auto"><SelectableTextBlock Text="{Binding Code.CheckOutput}" FontFamily="Menlo, Consolas, monospace" FontSize="12" /></ScrollViewer>
+              </Expander>
+              <ItemsControl ItemsSource="{Binding Code.Files}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="c:CodeFile">
+                    <Expander HorizontalAlignment="Stretch" Margin="0,0,0,8">
+                      <Expander.Header>
+                        <TextBlock TextWrapping="Wrap"><Run Text="{Binding Path, Mode=OneWay}" /><Run Text="  +" /><Run Text="{Binding Added, Mode=OneWay}" /><Run Text=" −" /><Run Text="{Binding Removed, Mode=OneWay}" /></TextBlock>
+                      </Expander.Header>
+                      <ScrollViewer MaxHeight="460" HorizontalScrollBarVisibility="Auto"><SelectableTextBlock Text="{Binding Diff}" FontFamily="Menlo, Consolas, monospace" FontSize="12" LineHeight="18" /></ScrollViewer>
+                    </Expander>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
             <Border Padding="24,20" CornerRadius="20" BorderThickness="2" BorderBrush="{DynamicResource Ink}" IsVisible="{Binding IsLetter}">
               <StackPanel Spacing="10">
                 <TextBlock Text="A levél, ahogy kimegy" FontWeight="SemiBold" />
@@ -104,7 +124,17 @@
                   </Flyout>
                 </Button.Flyout>
               </Button>
-              <Button Classes.accent="{Binding IsResult}" Content="{Binding AcceptText}" Command="{Binding AcceptCommand}" />
+              <Button Name="TakeButton" Classes="accent" Content="Átveszem a kódot" IsVisible="{Binding HasCode}">
+                <Button.Flyout>
+                  <Flyout>
+                    <StackPanel Spacing="10" MaxWidth="300">
+                      <TextBlock TextWrapping="Wrap" Text="{Binding TakeQuestion}" />
+                      <Button Classes="accent" Content="Igen, átveszem" Command="{Binding TakeCodeCommand}" Click="_closeQuestion" />
+                    </StackPanel>
+                  </Flyout>
+                </Button.Flyout>
+              </Button>
+              <Button Classes.accent="{Binding IsPlainResult}" Content="{Binding AcceptText}" Command="{Binding AcceptCommand}" />
               <Button Classes="accent" Content="Vázlatot kérek" Command="{Binding AskDraftCommand}" IsVisible="{Binding IsFreshMail}" />
               <Button Content="Megírom magam" Command="{Binding StartLetterCommand}" IsVisible="{Binding IsFreshMail}" />
               <Button Content="Elküldöm levélben" Command="{Binding StartLetterCommand}" IsVisible="{Binding IsMailable}" />

@@ -15,6 +15,7 @@ public partial class OfficeView : UserControl
     private void _closeQuestion(object? sender, RoutedEventArgs e) => Dispatcher.UIThread.Post(() =>
     {
         SendButton.Flyout!.Hide();
+        TakeButton.Flyout!.Hide();
         RejectButton.Flyout!.Hide();
     });
 

@@ -19,6 +19,7 @@ public class Szintia : Desk
             "/feladatok" => _openList(),
             "/keret" => _quota(),
             "/ma" => _today(),
+            "/szamlak" or "/számlák" => _bills(),
             _ => await Tools.Runner.Run(Staff.Szintia, item.Id, Tools.Chat.Recent(8), _request(item), _tools(item, _remembered), false, token)
         };
         //The audit log is forever, so what's in the memory stays out of it
@@ -93,9 +94,20 @@ public class Szintia : Desk
 
         string _text = string.Format(Texts.TodayOffice, _open.Count(w => w.Status == WorkStatus.InOffice));
         _text += "\n" + string.Format(Texts.TodayLetters, _letters.Count + _leftOut, _letters.Count(l => l.Kind is LetterKind.Reply or LetterKind.Task));
-        if (_due.Count == 0) return _text + "\n" + Texts.TodayNothingDue;
-        return _text + "\n" + Texts.TodayDue + "\n" + string.Join("\n", _due.Select(w => $"• {Tools.Time.ToLocal(w.DueAt!.Value):MM.dd. HH:mm} {w.Title} (#{w.Id})"));
+        List<Bill> _bills = Tools.Bills.Open().Where(b => b.Direction == BillDirection.Payable && b.Due <= Tools.Bills.Today.AddDays(1)).ToList();
+        if (_due.Count + _bills.Count == 0) return _text + "\n" + Texts.TodayNothingDue;
+        return _text + "\n" + Texts.TodayDue + "\n" + string.Join("\n", _due.Select(w => $"• {Tools.Time.ToLocal(w.DueAt!.Value):MM.dd. HH:mm} {w.Title} (#{w.Id})").Concat(_bills.Select(_line)));
     }
+
+    private string _bills()
+    {
+        List<Bill> _open = Tools.Bills.Open();
+        if (_open.Count == 0) return Texts.NoBills;
+        return string.Join("\n\n", _open.GroupBy(b => b.Direction).OrderBy(g => g.Key).Select(g => (g.Key == BillDirection.Payable ? Texts.BillsToPay : Texts.BillsToCome) + "\n"
+            + string.Join("\n", g.Take(20).Select(_line)) + (g.Count() > 20 ? $"\n(+{g.Count() - 20})" : "")));
+    }
+
+    private string _line(Bill bill) => $"• {Tools.Bills.Show(bill)}, {(bill.Due == null ? Texts.NoDue : $"{bill.Due:yyyy.MM.dd.}")}{(bill.Due < Tools.Bills.Today ? " " + Texts.IsLate : "")}";
 
     private string _quota()
     {

@@ -1,0 +1,87 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:OwnCompany.App.ViewModels"
+             x:Class="OwnCompany.App.Views.FinanceView"
+             x:DataType="vm:FinanceViewModel">
+  <Grid ColumnDefinitions="340,20,*">
+    <DockPanel>
+      <TextBlock DockPanel.Dock="Top" Classes="statement" Text="{Binding Statement}" Margin="0,0,0,4" />
+      <TextBlock DockPanel.Dock="Top" Text="{Binding Totals}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" IsVisible="{Binding Totals.Length}" Margin="0,0,0,12" />
+      <TextBox DockPanel.Dock="Top" CornerRadius="19" Text="{Binding Search}" PlaceholderText="Keresés névre vagy sorszámra" Margin="0,0,0,8" />
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="*,8,*" Margin="0,0,0,14">
+        <ComboBox ItemsSource="{Binding Shelves}" SelectedItem="{Binding Shelf}" HorizontalAlignment="Stretch" />
+        <Button Grid.Column="2" Content="Új tétel" Command="{Binding StartNewCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+      </Grid>
+      <ListBox ItemsSource="{Binding Bills}" SelectedItem="{Binding Selected}" Background="Transparent">
+        <ListBox.Styles>
+          <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
+          <Style Selector="ListBoxItem Border.paper">
+            <Setter Property="Background" Value="{DynamicResource Sheet}" /><Setter Property="CornerRadius" Value="20" /><Setter Property="Padding" Value="16,12" />
+            <Setter Property="BorderThickness" Value="2" /><Setter Property="BorderBrush" Value="Transparent" />
+          </Style>
+          <Style Selector="ListBoxItem:pointerover Border.paper"><Setter Property="BorderBrush" Value="{DynamicResource Line}" /></Style>
+          <Style Selector="ListBoxItem:selected Border.paper"><Setter Property="BorderBrush" Value="{DynamicResource Ink}" /></Style>
+          <Style Selector="ListBoxItem"><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="0,0,0,8" /></Style>
+        </ListBox.Styles>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:BillCard">
+            <Border Classes="paper">
+              <StackPanel Spacing="3">
+                <Grid ColumnDefinitions="*,12,Auto">
+                  <TextBlock Text="{Binding Partner}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Grid.Column="2" Text="{Binding Amount}" FontWeight="SemiBold" />
+                </Grid>
+                <TextBlock Classes="faint" Text="{Binding Line}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </DockPanel>
+
+    <Border Grid.Column="2" Classes="sheet" ClipToBounds="True" IsVisible="{Binding IsEmpty}">
+      <StackPanel VerticalAlignment="Center" Spacing="24" Margin="24">
+        <Viewbox Width="200" Height="200"><ContentControl Content="{Binding Keeper}" /></Viewbox>
+        <TextBlock Text="Ide kerülnek a számlák az iktatóból, és az adók, amelyekről szólsz. A határidő előtt a Telegramon jelzünk. Fizetni innen nem lehet, azt te intézed, és itt jelölöd." FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="380" TextAlignment="Center" />
+      </StackPanel>
+    </Border>
+
+    <Border Grid.Column="2" Classes="sheet" IsVisible="{Binding IsOpen}">
+      <Grid RowDefinitions="*,Auto">
+        <ScrollViewer>
+          <StackPanel Margin="32,28" Spacing="16" MaxWidth="720">
+            <TextBlock Text="{Binding Title}" FontSize="24" FontWeight="Bold" TextWrapping="Wrap" />
+            <TextBlock Classes="faint" Text="{Binding Facts}" TextWrapping="Wrap" IsVisible="{Binding Facts.Length}" />
+            <WrapPanel ItemSpacing="8" LineSpacing="8">
+              <ComboBox ItemsSource="{Binding Directions}" SelectedItem="{Binding Direction}" />
+              <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" />
+            </WrapPanel>
+            <StackPanel Spacing="4"><TextBlock Classes="faint" Text="Partner, vagy az adó neve" /><TextBox Text="{Binding Partner}" PlaceholderText="Kinek vagy mire" /></StackPanel>
+            <Grid ColumnDefinitions="*,12,*,12,100">
+              <StackPanel Spacing="4"><TextBlock Classes="faint" Text="Számla sorszáma" /><TextBox Text="{Binding Number}" PlaceholderText="Ha van" /></StackPanel>
+              <StackPanel Grid.Column="2" Spacing="4"><TextBlock Classes="faint" Text="Bruttó összeg" /><TextBox Text="{Binding Amount}" PlaceholderText="18420" /></StackPanel>
+              <StackPanel Grid.Column="4" Spacing="4"><TextBlock Classes="faint" Text="Pénznem" /><TextBox Text="{Binding Currency}" /></StackPanel>
+            </Grid>
+            <WrapPanel ItemSpacing="12" LineSpacing="8">
+              <StackPanel Spacing="4"><TextBlock Classes="faint" Text="Kelte" /><CalendarDatePicker SelectedDate="{Binding Issued}" PlaceholderText="Nincs megadva" CustomDateFormatString="yyyy.MM.dd." SelectedDateFormat="Custom" /></StackPanel>
+              <StackPanel Spacing="4"><TextBlock Classes="faint" Text="Fizetési határidő" /><CalendarDatePicker SelectedDate="{Binding Due}" PlaceholderText="Nincs megadva" CustomDateFormatString="yyyy.MM.dd." SelectedDateFormat="Custom" /></StackPanel>
+            </WrapPanel>
+            <StackPanel Spacing="4"><TextBlock Classes="faint" Text="Megjegyzés" /><TextBox Text="{Binding Note}" AcceptsReturn="False" TextWrapping="Wrap" /></StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+        <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="32,18">
+          <StackPanel Spacing="10">
+            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" IsVisible="{Binding Message.Length}" />
+            <WrapPanel ItemSpacing="8" LineSpacing="8">
+              <Button Classes="accent" Content="Kifizetve" Command="{Binding PayCommand}" IsVisible="{Binding CanPay}" />
+              <Button Content="Mentés" Command="{Binding SaveCommand}" />
+              <Button Content="Megnézem a dokumentumot" Command="{Binding ShowDocumentCommand}" IsVisible="{Binding HasDocument}" />
+              <Button Content="Törlöm a listából" Command="{Binding CancelCommand}" IsVisible="{Binding CanPay}" />
+              <Button Content="Újra nyitott" Command="{Binding ReopenCommand}" IsVisible="{Binding CanReopen}" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

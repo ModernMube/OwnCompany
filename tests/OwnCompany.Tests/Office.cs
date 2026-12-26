@@ -83,7 +83,7 @@ public class Office : IAsyncDisposable
     {
         _worker = WorkerApp.Build(new[]
         {
-            $"--Company:DataPath={_folder}", $"--Company:ClaudePath={_claude}", "--Company:KeychainName=", $"--Company:TelegramApiUrl={Telegram.Url}", $"--Company:GoogleUrl={Gmail.Url}", $"--Company:Relay:LocalPort={_port}", "--Company:Relay:SshHost=", "--Company:SentCheckSeconds=0.05", "--Company:MemorySeconds=0.3",
+            $"--Company:DataPath={_folder}", $"--Company:ClaudePath={_claude}", "--Company:KeychainName=", $"--Company:TelegramApiUrl={Telegram.Url}", $"--Company:GoogleUrl={Gmail.Url}", $"--Company:Relay:LocalPort={_port}", "--Company:Relay:SshHost=", "--Company:SentCheckSeconds=0.05", "--Company:MemorySeconds=0.3", "--Company:AllowLocalWeb=true",
         }.Concat(more).ToArray());
         await _worker.StartAsync();
         if (_relay != null) await Until(() => _relay.Services.GetRequiredService<MainMachine>().IsOnline, "worker at the relay");

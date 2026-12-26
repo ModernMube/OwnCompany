@@ -26,6 +26,12 @@ public partial class SetupView : UserControl
         }
     }
 
+    private async void _pickProject(object? sender, RoutedEventArgs e)
+    {
+        IReadOnlyList<IStorageFolder> _folders = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Melyik projekten dolgozhat Bálint?" });
+        if (_folders.Count > 0 && _folders[0].TryGetLocalPath() is { } _path && DataContext is SetupViewModel _setup) _setup.OpenProject(_path);
+    }
+
     private async void _signIn(object? sender, RoutedEventArgs e)
     {
         if (DataContext is SetupViewModel _setup && await _setup.StartGmail() is { } _page) await TopLevel.GetTopLevel(this)!.Launcher.LaunchUriAsync(_page);

@@ -108,6 +108,92 @@ public class AppTests
     });
 
     [Fact]
+    public Task Bills_can_be_seen_written_in_and_paid() => _run(async (office, window, main) =>
+    {
+        Worker.Storage.BillBook _book = new Worker.Storage.BillBook(office.Db, new Worker.OwnerTime(office.Options));
+        BillEdit _edit = new BillEdit(BillDirection.Payable, BillKind.Invoice, "Áramszolgáltató Zrt.", "SZ-2026/0118", 18420, "HUF", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 15), "");
+        _book.Add(_edit, BillState.Open, "B-2026/0012");
+        _book.Add(_edit with { Partner = "Webtárhely Kft.", Number = "W-99", Amount = 49.9m, Currency = "EUR", Due = new DateOnly(2099, 1, 8) }, BillState.Open, null);
+        _book.Add(_edit with { Direction = BillDirection.Receivable, Partner = "Kovács Bt.", Number = "2026-7", Amount = 250000, Due = new DateOnly(2099, 1, 20) }, BillState.Open, null);
+        await office.StartWorker();
+        await _until(main, () => !main.IsOffline && main.Office.Statement != "", "worker");
+        _click(window, "Pénzügy");
+        await _until(main, () => main.Finance.Bills.Count == 2, "what's to be paid");
+        Assert.Equal("2 tétel, ebből 1 lejárt.", main.Finance.Statement);
+        _shoot(window, "penzugy-ures");
+
+        main.Finance.Selected = main.Finance.Bills[0];
+        _shoot(window, "penzugy");
+        main.Finance.Note = "Részletre is lehet";
+        await _until(main, () => true, "refresh");
+        Assert.Equal("Részletre is lehet", main.Finance.Note);
+        _click(window, "Mentés");
+        await _until(main, () => _book.Get(1)!.Note == "Részletre is lehet", "saved");
+        _click(window, "Kifizetve");
+        await _until(main, () => main.Finance.Bills.Count == 1, "paid");
+        Assert.Equal(BillState.Paid, _book.Get(1)!.State);
+
+        _click(window, "Új tétel");
+        main.Finance.Kind = main.Finance.Kinds[1];
+        main.Finance.Partner = "ÁFA november";
+        main.Finance.Amount = "ezer";
+        _click(window, "Mentés");
+        await _until(main, () => main.Finance.Message.StartsWith("Az összeget"), "bad amount");
+        main.Finance.Amount = "120 000";
+        main.Finance.Due = new DateTime(2099, 12, 20);
+        _shoot(window, "penzugy-uj");
+        _click(window, "Mentés");
+        await _until(main, () => main.Finance.Opened?.Partner == "ÁFA november", "a new one");
+        Assert.Equal((120000m, BillKind.Tax, new DateOnly(2099, 12, 20)), (main.Finance.Opened!.Amount!.Value, main.Finance.Opened.Kind, main.Finance.Opened.Due!.Value));
+
+        main.Finance.Shelf = main.Finance.Shelves[2];
+        main.Finance.Selected = main.Finance.Bills.Single();
+        _click(window, "Megnézem a dokumentumot");
+        Assert.True(main.IsInRegistry);
+        Assert.Equal("B-2026/0012", main.Registry.Search);
+    });
+
+    [Fact]
+    public Task Project_is_added_and_its_code_taken_over() => _run(async (office, window, main) =>
+    {
+        string _repo = Path.Combine(office.Options.DataFolder, "webshop");
+        Directory.CreateDirectory(_repo);
+        File.WriteAllText(Path.Combine(_repo, "Price.cs"), "public class Price\n{\n    public decimal WithTax(decimal net) => net * 1.25m;\n}\n");
+        Worker.Code.GitTool.Run(_repo, "init", "-q");
+        Worker.Code.GitTool.Run(_repo, "add", ".");
+        Worker.Code.GitTool.Run(_repo, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", "first");
+        await office.StartWorker();
+        await _until(main, () => !main.IsOffline && main.Office.Statement != "", "worker");
+        _click(window, "Beállítások");
+        await _until(main, () => main.Setup.HasProjects, "settings");
+        main.Setup.OpenProject(_repo);
+        window.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.IsEffectivelyVisible).ScrollToEnd();
+        _type(window, "Ellenőrző parancs, például dotnet test", "grep -q 1.27 Price.cs");
+        _shoot(window, "projekt-uj");
+        _click(window, "Mentem a projektet");
+        await _until(main, () => main.Setup.Projects.Count == 1, "the project");
+        _shoot(window, "projekt");
+
+        office.Claude.AdamScript.Enqueue(FakeClaude.Calls("work_assign", new { assignee = "balint", title = "Áfakulcs javítása", details = "27 százalék", project = "webshop" }));
+        office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+        office.Claude.BalintScript.Enqueue(FakeClaude.Calls("file_edit", new { path = "Price.cs", old_text = "1.25m", new_text = "1.27m" }));
+        if (OperatingSystem.IsMacOS()) office.Claude.BalintScript.Enqueue(FakeClaude.Calls("run_check", new { }));
+        office.Claude.BalintScript.Enqueue(FakeClaude.Says("Az áfakulcs 25 helyett 27 százalék lett. Egyetlen sor változott."));
+        office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "result", text = "Kész", result_of = "2" }));
+        office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+        office.Work.Add(new NewWork("Rossz az áfa a webshopban", "", "office", "1") { Assignee = Staff.Adam });
+        _click(window, "Kezdjük Telegram nélkül");
+        await _until(main, () => main.Office.HasCode, "code in the office");
+        window.GetVisualDescendants().OfType<Expander>().Last(e => e.IsEffectivelyVisible).IsExpanded = true;
+        _shoot(window, "kod");
+        _click(window, "Átveszem a kódot");
+        _shoot(window, "kod-atvetel");
+        _click(window, "Igen, átveszem");
+        await _until(main, () => office.Work.Get(1)!.Status == WorkStatus.Closed, "taken over");
+        Assert.Contains("1.27m", Worker.Code.GitTool.Run(_repo, "show", "feladat-1:Price.cs"));
+    });
+
+    [Fact]
     public Task Letter_is_corrected_and_sent_from_the_office() => _run(async (office, window, main) =>
     {
         office.ConnectGmail(true, true);
@@ -279,6 +365,7 @@ public class AppTests
         _click(window, "Beállítások");
         await _until(main, () => main.Setup.CanSignIn, "signed out");
         Assert.NotEqual("", main.Warning);
+        await _until(main, () => !main.OpenSetupCommand.IsRunning, "last refresh");
     });
 
     [Fact]
@@ -518,7 +605,7 @@ public class AppTests
         DateTime _now = DateTime.UtcNow;
         office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "result", text = "Kedves Vendégünk!\n\nJanuár 16-án, pénteken délután négytől nyitva áll nálunk az ajtó. Meg lehet nézni a műhelyt, kipróbálni az új gépeket, és aki kérdezni szeretne, annak lesz ideje mindenkinek válaszolni.\n\nBelépő nincs, de jelezd, ha jössz, hogy legyen elég kávé." }));
         office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
-        office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "question", text = "Zsuzsa még nem dolgozik nálunk. Várjon ez a feladat, vagy vessük el?" }));
+        office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "question", text = "Melyik cég számláit adjam össze? Az iktatóban kettő van." }));
         office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
         office.Claude.AdamScript.Enqueue(FakeClaude.Never);
         office.Claude.VeronikaScript.Enqueue(FakeClaude.Never);

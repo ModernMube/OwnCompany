@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:OwnCompany.Core"
              xmlns:vm="using:OwnCompany.App.ViewModels"
              x:Class="OwnCompany.App.Views.SetupView"
              x:DataType="vm:SetupViewModel">
@@ -140,6 +141,39 @@
               <Button Content="Leválasztom a NAS-t" Command="{Binding ForgetNasCommand}" />
             </StackPanel>
           </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="sheet" Padding="28,22" IsVisible="{Binding HasProjects}">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="step" Text="Projektek a fejlesztőnek" />
+          <TextBlock Classes="say" Text="Bálint csak ezeken a git-projekteken dolgozhat, és mindig egy másolaton. Ami elkészül, azt az Irodában nézed át, és új ágként kerül vissza, ha átveszed. A projekt kódját a Claude dolgozza fel." />
+          <ItemsControl ItemsSource="{Binding Projects}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="c:CodeProject">
+                <DockPanel Margin="0,0,0,10">
+                  <Button DockPanel.Dock="Right" Content="Törlöm" Command="{Binding $parent[UserControl].((vm:SetupViewModel)DataContext).ForgetProjectCommand}" CommandParameter="{Binding}" Margin="8,0,0,0" />
+                  <Button DockPanel.Dock="Right" Content="Módosítom" Command="{Binding $parent[UserControl].((vm:SetupViewModel)DataContext).ChangeProjectCommand}" CommandParameter="{Binding}" Margin="8,0,0,0" />
+                  <StackPanel>
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="faint" Text="{Binding Path}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="faint" Text="{Binding Check}" TextTrimming="CharacterEllipsis" IsVisible="{Binding Check.Length}" />
+                  </StackPanel>
+                </DockPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <StackPanel Spacing="12" IsVisible="{Binding IsProjectOpen}">
+            <TextBlock Text="{Binding ProjectPath}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBox Text="{Binding ProjectCheck}" PlaceholderText="Ellenőrző parancs, például dotnet test" />
+            <TextBlock Classes="say" Text="Csak ezt az egy parancsot futtathatja. Elkülönítve fut: nincs internet, a mappáidat nem látja, és csak a másolatba írhat. Ha üresen hagyod, semmit nem futtat." />
+            <TextBlock Classes="trouble" Text="{Binding ProjectError}" IsVisible="{Binding ProjectError.Length}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Classes="accent" Content="Mentem a projektet" Command="{Binding SaveProjectCommand}" />
+              <Button Content="Mégse" Command="{Binding LeaveProjectCommand}" />
+            </StackPanel>
+          </StackPanel>
+          <Button Content="Projekt hozzáadása" Click="_pickProject" IsVisible="{Binding !IsProjectOpen}" />
         </StackPanel>
       </Border>
 

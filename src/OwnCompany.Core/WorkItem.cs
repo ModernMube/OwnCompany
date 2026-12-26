@@ -10,6 +10,7 @@ public enum OfficeItemKind { Result, ApprovalRequest, Question, Notice }
 /// One task in the company. Everything becomes one of these: Telegram requests, mails, timed jobs.
 /// SourceType + SourceRef is unique, that's what keeps us from doing the same thing twice.
 /// Postponed ones wait for the Claude plan to refill, careful ones are worth more thinking than usual.
+/// Project is the code Bálint has to work on.
 /// </summary>
 public record WorkItem(
     long Id,
@@ -29,7 +30,8 @@ public record WorkItem(
     DateTime? StartAt,
     bool IsUrgent = false,
     bool IsPostponed = false,
-    bool IsCareful = false);
+    bool IsCareful = false,
+    string? Project = null);
 
 /// <summary>Agent ids, as they are stored in the db.</summary>
 public static class Staff

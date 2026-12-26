@@ -11,6 +11,9 @@ public class WorkerOptions
     public string Model { get; set; } = "claude-opus-5-6";
     public int MaxSteps { get; set; } = 8;
     public int RunTimeoutMinutes { get; set; } = 10;
+    /// <summary>Coding takes longer than anything else, and its check can be a whole test suite.</summary>
+    public int CodeTimeoutMinutes { get; set; } = 45;
+    public double CheckTimeoutMinutes { get; set; } = 10;
     public long DailyTokenLimit { get; set; } = 500_000;
 
     /// <summary>Percent of the Claude plan. Past these only urgent work gets started, the rest waits for the refill.</summary>
@@ -46,6 +49,9 @@ public class WorkerOptions
 
     /// <summary>Same for Google.</summary>
     public string? GoogleUrl { get; set; }
+
+    /// <summary>Only for tests: lets the researcher open pages on this machine.</summary>
+    public bool AllowLocalWeb { get; set; }
 
     public TimeZoneInfo Zone => TimeZoneInfo.FindSystemTimeZoneById(TimeZone);
 

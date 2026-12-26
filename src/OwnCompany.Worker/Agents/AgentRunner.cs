@@ -22,6 +22,12 @@ public class WorkPausedException : Exception
     public WorkPausedException(string key, string message) : base(message) { Key = key; }
 }
 
+/// <summary>
+/// What a run may need beyond the usual. BuiltIn is a tool of Claude Code itself, the only one we ever let through is the web search. A
+/// guarded run gets only the owner's rules and the colleague's own notes from the memory, because what it writes can end up outside.
+/// </summary>
+public record RunExtras(string BuiltIn = "", int? MaxSteps = null, bool IsGuarded = false, Action<string>? OnToolResult = null);
+
 /// <summary>Runs an agent in Claude Code: hands over the prompt and the tools, and waits for the final answer.</summary>
 public class AgentRunner
 {
@@ -56,22 +62,23 @@ public class AgentRunner
     }
 
     /// <summary>Runs one task to the end. Nothing is kept between runs, the history goes in as text.</summary>
-    public async Task<string> Run(string agent, long workItemId, List<ChatLine> history, string request, AgentTool[] tools, bool isCareful, CancellationToken token)
+    public async Task<string> Run(string agent, long workItemId, List<ChatLine> history, string request, AgentTool[] tools, bool isCareful, CancellationToken token, RunExtras? extras = null)
     {
         if (_meter.IsUsedUp) throw new WorkPausedException($"budget:{_meter.Today}", Texts.BudgetUsedUp);
         if (DateTime.UtcNow < _limitedUntil) throw _limited();
         if ((await _claude.Status(false)).State != ClaudeState.Ready) throw _signedOut();
 
+        extras ??= new RunExtras();
         string _run = _tools.Open(agent, workItemId, tools);
         try
         {
-            using (Process _process = _claude.Start(_arguments(agent, _run, tools, isCareful)))
+            using (Process _process = _claude.Start(_arguments(agent, _run, tools, isCareful, extras)))
             using (token.Register(() => { if (!_process.HasExited) _process.Kill(true); }))
             {
                 Task<string> _errors = _process.StandardError.ReadToEndAsync(CancellationToken.None);
-                await _process.StandardInput.WriteAsync(_remembered(agent, workItemId) + _withHistory(history, request));
+                await _process.StandardInput.WriteAsync(_remembered(agent, workItemId, extras.IsGuarded) + _withHistory(history, request));
                 _process.StandardInput.Close();
-                string _answer = await _read(agent, _process, _errors);
+                string _answer = await _read(agent, _process, _errors, extras);
                 token.ThrowIfCancellationRequested();
                 return _answer;
             }
@@ -86,7 +93,7 @@ public class AgentRunner
         }
     }
 
-    private async Task<string> _read(string agent, Process process, Task<string> errors)
+    private async Task<string> _read(string agent, Process process, Task<string> errors, RunExtras extras)
     {
         JsonNode? _result = null;
         string? _error = null;
@@ -98,6 +105,9 @@ public class AgentRunner
             {
                 case "assistant":
                     _error = _event["error"]?.ToString() ?? _error;
+                    break;
+                case "user":
+                    if (extras.OnToolResult != null) foreach (string _found in _toolResults(_event["message"]?["content"])) extras.OnToolResult(_found);
                     break;
                 case "rate_limit_event":
                     _checkLimit(_event["rate_limit_info"]!, process);
@@ -134,6 +144,9 @@ public class AgentRunner
         return _text != "" ? _text : throw new AgentFailedException("empty answer");
     }
 
+    private static IEnumerable<string> _toolResults(JsonNode? content)
+        => (content as JsonArray)?.Where(b => b?["type"]?.ToString() == "tool_result").Select(b => b!["content"] is JsonArray _parts ? string.Concat(_parts.Select(p => p?["text"]?.ToString())) : b["content"]?.ToString() ?? "") ?? new string[0];
+
     /// <summary>Past the plan's limit Claude can go on for extra money if the account allows it. We don't, the run is stopped there.</summary>
     private void _checkLimit(JsonNode info, Process process)
     {
@@ -149,12 +162,12 @@ public class AgentRunner
 
     private WorkPausedException _signedOut() => new WorkPausedException($"signin:{_meter.Today}", Texts.SignInNeeded);
 
-    private string[] _arguments(string agent, string run, AgentTool[] tools, bool isCareful)
+    private string[] _arguments(string agent, string run, AgentTool[] tools, bool isCareful, RunExtras extras)
     {
         List<string> _args = new List<string>
         {
             "-p", "--output-format", "stream-json", "--verbose", "--model", _staff.ModelOf(agent), "--effort", _staff.EffortOf(agent, isCareful),
-            "--max-turns", _options.MaxSteps.ToString(), "--system-prompt", _staff.PromptOf(agent, _memory.RulesFor(agent)) + _sparing, "--tools", "", "--setting-sources", "",
+            "--max-turns", (extras.MaxSteps ?? _options.MaxSteps).ToString(), "--system-prompt", _staff.PromptOf(agent, _memory.RulesFor(agent)) + _sparing, "--tools", extras.BuiltIn, "--setting-sources", "",
             "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--permission-mode", "dontAsk",
         };
         if (tools.Length == 0) return _args.ToArray();
@@ -175,14 +188,14 @@ public class AgentRunner
             }
         }));
         _args.Add("--allowedTools");
-        _args.Add(string.Join(",", tools.Select(t => $"mcp__{ToolServer.Name}__{t.Name}")));
+        _args.Add(string.Join(",", tools.Select(t => $"mcp__{ToolServer.Name}__{t.Name}").Concat(extras.BuiltIn == "" ? new string[0] : new[] { extras.BuiltIn })));
         return _args.ToArray();
     }
 
     /// <summary>What the memory has for this task. Goes in with the task, only the owner's rules are part of the prompt.</summary>
-    private string _remembered(string agent, long workItemId)
+    private string _remembered(string agent, long workItemId, bool isGuarded)
     {
-        List<MemoryEntry> _notes = _memory.For(agent, workItemId);
+        List<MemoryEntry> _notes = _memory.For(agent, workItemId).Where(m => !isGuarded || m.Scope == agent).ToList();
         StringBuilder _text = new StringBuilder();
         if (_memory.GuideOf(agent) is { } _guide) _text.AppendLine($"The owner's style, go by it:\n{_guide.Text}\n");
         if (_notes.Count > 0) _text.AppendLine("Remembered from the owner. Use what matters for the task, and don't put it into a letter unless it belongs there:");

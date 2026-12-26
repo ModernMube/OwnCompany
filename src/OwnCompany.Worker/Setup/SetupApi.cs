@@ -1,5 +1,6 @@
 using OwnCompany.Core;
 using OwnCompany.Worker.Claude;
+using OwnCompany.Worker.Code;
 using OwnCompany.Worker.Files;
 using OwnCompany.Worker.Mail;
 using OwnCompany.Worker.Storage;
@@ -12,7 +13,7 @@ public static class SetupApi
     public static void Map(WebApplication app)
     {
         app.MapGet("/setup", async (bool fresh, ClaudeCode claude, TelegramLink telegram, MailLink mail, CalendarKeeper calendar, NasLink nas, SetupStore setup)
-            => new SetupStatus(await claude.Status(fresh), telegram.Status, setup.Data.IsDone, mail.Status, calendar.Status, nas.Status));
+            => new SetupStatus(await claude.Status(fresh), telegram.Status, setup.Data.IsDone, mail.Status, calendar.Status, nas.Status, setup.Data.Projects));
         app.MapPost("/setup/claude", (ClaudeCode claude, AuditLog audit) =>
         {
             claude.StartSignIn();
@@ -43,6 +44,17 @@ public static class SetupApi
         {
             nas.Forget();
             audit.Write(Staff.Owner, "nas_forgotten", null, "");
+        });
+        app.MapPost("/setup/projects", (CodeProject project, CodeRoom code, AuditLog audit) =>
+        {
+            if (code.SetProject(project.Path, project.Check) is { } _problem) return Results.BadRequest(_problem);
+            audit.Write(Staff.Owner, "project_set", null, $"{project.Path}: {project.Check}");
+            return Results.Ok();
+        });
+        app.MapPost("/setup/projects/forget", (string name, CodeRoom code, AuditLog audit) =>
+        {
+            code.ForgetProject(name);
+            audit.Write(Staff.Owner, "project_forgotten", null, name);
         });
         app.MapPost("/setup/done", (SetupStore setup) => setup.Change(s => s with { IsDone = true }));
         app.MapPost("/stop", (IHostApplicationLifetime life) => life.StopApplication());

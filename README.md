@@ -2,15 +2,15 @@
 
 A small company run by software agents. The owner talks to Szintia on Telegram, she passes the work on.
 Ádám hands the tasks out and checks them, and what gets done lands in the owner's office in the desktop app.
-Brigi is the secretary: she registers every document that comes in or goes out and keeps the archive. Phases 0 to 4 of the plan are in.
-A letter only goes out after the owner approved it in the Iroda, and nothing in here can publish anything yet.
+Brigi is the secretary: she registers every document that comes in or goes out and keeps the archive. Phases 0 to 5 of the plan are in.
+Veronika writes, Lajos looks things up, Bálint codes, Zsuzsa keeps the books. A letter only goes out after the owner approved it in the Iroda, and nothing in here can publish anything yet.
 
 | Project | Runs on | Job |
 | --- | --- | --- |
 | `OwnCompany.Core` | both | shared models and the SQLite helper |
 | `OwnCompany.Relay` | VPS | receives and stores Telegram messages, sends replies and reminders |
-| `OwnCompany.Worker` | main machine | task list, audit log, scheduler, mailbox, outgoing gate, registry, archive, and the agents: Szintia, Ádám, Brigi, Veronika |
-| `OwnCompany.App` | main machine | the owner's window: Iroda (what waits for a decision), Munkaterület (who does what) Iktató (every incoming and outgoing document) and Memória (what the company remembers) |
+| `OwnCompany.Worker` | main machine | task list, audit log, scheduler, mailbox, outgoing gate, registry, archive, and the agents |
+| `OwnCompany.App` | main machine | the owner's window: Iroda (what waits for a decision), Munkaterület (who does what), Iktató (every incoming and outgoing document), Memória (what the company remembers) and Pénzügy (what has to be paid) |
 
 A message is confirmed to Telegram only after the relay saved it, and marked delivered on the VPS only after the
 worker saved it as a task. The chat id + message id pair is unique in the task list, so a resend changes nothing.
@@ -20,7 +20,7 @@ The app talks to the worker over `worker.sock` in the data folder, no network po
 the sign-in to Google, which needs a local port for the few minutes until the browser comes back. Closing the window
 only hides it in the tray, and the worker goes on without it.
 
-A task that fails twice becomes a question in the office. Bálint, Zsuzsa and Lajos are not working yet.
+A task that fails twice becomes a question in the office.
 
 ## Build and test
 
@@ -116,6 +116,38 @@ to her answer what was saved. Passwords, keys, card and account numbers are refu
 
 Style guides are made with the Stílus tanulása button in the Memória: Veronika's from at most 25 sent letters, Bálint's from 8 source files of a folder.
 A guide lands in the Iroda and is only used once it's accepted. After 3 letters where the owner changed the draft, Veronika makes a better version by herself.
+
+## Research
+
+Lajos searches with Claude Code's own `WebSearch` and opens pages with a tool of ours (`Web/WebReader.cs`). His answer is put together by the program from
+statements that each have a source: the page was opened in that run, the quote is on it word for word, and every number of the statement is in the
+quote. Whatever else he writes is dropped, and without a single proven statement the answer is that he can't tell. What the program can't check is if the
+quote really means what the statement says, and if the page is official enough, so the quotes are shown under the answer.
+
+Only addresses from the search results, the task, or an opened page can be opened, and none on the home network. There's no browser behind it, pages
+that need scripts can't be read.
+
+## Code
+
+Bálint works on the git repositories the owner added in the setup. Every task gets its own copy with a branch in the `code` folder of the data folder (`Code/CodeRoom.cs`),
+made from the last commit, so ignored and uncommitted files never get there. The copy is deleted when the task is closed.
+
+He can run one thing, the check command the owner gave for the project (`dotnet test`, for example), as often as he wants. `Code/Sandbox.cs` walls it in with macOS'
+`sandbox-exec`: it can write only into the copy and a temp folder, can't read the owner's folders except the package caches, and has no network. So packages that aren't
+in the cache yet can't be restored, and a `node_modules` that isn't in the repository isn't there. On other systems nothing is run. It stops after `CheckTimeoutMinutes` (10).
+
+The changes are shown in the Iroda, with how the last check went according to the program. "Átveszem a kódot" puts them into the owner's repository as a new branch,
+`feladat-12`. The branch the owner is on and the files there aren't touched, and nothing is pushed.
+
+## Invoices
+
+What Brigi sorts as an invoice goes to Zsuzsa by itself, with its readable attachments. She writes it into the books (`Storage/BillBook.cs`), and the program
+checks that the number, the amount and the dates are really in the document. If she can't tell something, she asks in the Iroda. The same invoice only gets in once. A scanned
+invoice has no text in it, so that becomes a question too. Taxes and other payments can be told to Szintia, or written in on the Pénzügy page.
+
+Szintia reminds three days before a deadline and on the day after it, and the deadlines are in the Google calendar as well. `/szamlak` on Telegram lists what's
+open, without a model. Nobody here can pay: the owner pays, and marks it on the Pénzügy page. Invoices registered before this existed aren't in the books,
+ask for them by their number.
 
 ## Documents
 

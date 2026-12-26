@@ -15,7 +15,7 @@ public partial class SetupViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(Statement), nameof(IsClaudeMissing), nameof(CanSignIn), nameof(IsSigningIn), nameof(IsClaudeReady), nameof(ClaudeLine), nameof(ClaudeError),
         nameof(IsBotMissing), nameof(IsPairing), nameof(IsBotReady), nameof(TelegramLine), nameof(TelegramError), nameof(PairLink), nameof(PairCode), nameof(FinishText),
         nameof(HasMail), nameof(IsClientMissing), nameof(CanOpenGmail), nameof(IsOpeningGmail), nameof(IsGmailReady), nameof(GmailError), nameof(GmailLine), nameof(GmailPage),
-        nameof(NeedsCalendar), nameof(NeedsSending), nameof(NeedsSignIn), nameof(HasCalendar), nameof(CalendarError), nameof(HasNas), nameof(IsNasReady), nameof(IsEnteringNas), nameof(NasLine), nameof(NasError))]
+        nameof(NeedsCalendar), nameof(NeedsSending), nameof(NeedsSignIn), nameof(HasCalendar), nameof(CalendarError), nameof(HasNas), nameof(IsNasReady), nameof(IsEnteringNas), nameof(NasLine), nameof(NasError), nameof(Projects), nameof(HasProjects))]
     [NotifyCanExecuteChangedFor(nameof(FinishCommand))]
     private SetupStatus? _status;
 
@@ -47,6 +47,13 @@ public partial class SetupViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(ConnectNasCommand))]
     private string _nasPassword = "";
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsProjectOpen))]
+    [NotifyCanExecuteChangedFor(nameof(SaveProjectCommand))]
+    private string _projectPath = "";
+
+    [ObservableProperty] private string _projectCheck = "";
+    [ObservableProperty] private string _projectError = "";
     [ObservableProperty] private string _message = "";
 
     public SetupViewModel(CompanyClient client, Func<Task> refresh)
@@ -114,6 +121,35 @@ public partial class SetupViewModel : ObservableObject
     public string NasError => _nas?.Error ?? "";
     public string NasLine => $"Összekötve: {_nas?.Address}, {_nas?.Share} megosztás, {_nas?.User} felhasználó."
         + (_nas?.Seen == null ? "" : $" Utoljára elérve: {Words.When(_nas.Seen.Value)}.");
+
+    /// <summary>The folders Bálint may work on, null only if an older worker answers.</summary>
+    public List<CodeProject> Projects => Status?.Projects ?? new List<CodeProject>();
+    public bool HasProjects => IsClaudeReady && Status?.Projects != null;
+    public bool IsProjectOpen => ProjectPath != "";
+
+    /// <summary>A new folder, or one from the list to change its command.</summary>
+    public void OpenProject(string path)
+    {
+        ProjectPath = path;
+        ProjectCheck = Projects.FirstOrDefault(p => p.Path == path)?.Check ?? "";
+        ProjectError = "";
+    }
+
+    [RelayCommand]
+    private void ChangeProject(CodeProject project) => OpenProject(project.Path);
+
+    [RelayCommand]
+    private void LeaveProject() => OpenProject("");
+
+    [RelayCommand(CanExecute = nameof(IsProjectOpen))]
+    private Task SaveProject() => _do(async () =>
+    {
+        ProjectError = await _client.SetProject(ProjectPath, ProjectCheck) ?? "";
+        if (ProjectError == "") ProjectPath = "";
+    });
+
+    [RelayCommand]
+    private Task ForgetProject(CodeProject project) => _do(() => _client.ForgetProject(project.Name));
 
     /// <summary>The password only goes to the worker, and only stays here if it has to be corrected.</summary>
     [RelayCommand(CanExecute = nameof(CanConnectNas))]

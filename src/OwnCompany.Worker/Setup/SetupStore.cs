@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OwnCompany.Core;
 
 namespace OwnCompany.Worker.Setup;
 
@@ -13,6 +14,7 @@ public record SetupData(long OwnerId = 0, string? BotName = null, bool IsDone = 
     public string? NasShare { get; init; }
     public string? NasUser { get; init; }
     public DateTime? NasDownSince { get; init; }
+    public List<CodeProject> Projects { get; init; } = new List<CodeProject>();
 }
 
 /// <summary>Keeps it in setup.json in the data folder.</summary>

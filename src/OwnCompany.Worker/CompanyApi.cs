@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http.Features;
 using OwnCompany.Core;
 using OwnCompany.Worker.Agents;
 using OwnCompany.Worker.Claude;
+using OwnCompany.Worker.Code;
 using OwnCompany.Worker.Files;
 using OwnCompany.Worker.Mail;
 using OwnCompany.Worker.Storage;
@@ -14,9 +15,9 @@ public static class CompanyApi
     public static void Map(WebApplication app)
     {
         app.MapGet("/work", (bool finished, WorkStore work) => finished ? work.Open().Concat(work.Finished(300)).ToList() : work.Open());
-        app.MapGet("/work/{id}", (long id, WorkStore work, Registry registry, LetterDesk letters) => work.Get(id) is { } _item
+        app.MapGet("/work/{id}", (long id, WorkStore work, Registry registry, LetterDesk letters, CodeRoom code) => work.Get(id) is { } _item
             ? Results.Ok(new WorkDetails(_item, work.Notes(id), work.Subtasks(id), _item.RegistryNo == null ? null : registry.Read(_item.RegistryNo),
-                _item.OfficeKind == OfficeItemKind.ApprovalRequest ? letters.Get(id) : null))
+                _item.OfficeKind == OfficeItemKind.ApprovalRequest ? letters.Get(id) : null, _item.Status == WorkStatus.InOffice ? code.Show(id) : null))
             : Results.NotFound());
         app.MapGet("/staff", _staff);
         app.MapGet("/version", () => CompanyPaths.ApiVersion);
@@ -38,12 +39,29 @@ public static class CompanyApi
             WorkItem _item = work.Add(new NewWork(request.Title, request.Details, "office", request.Key) { Assignee = Staff.Adam, IsUrgent = request.IsUrgent });
             audit.Write(Staff.Owner, "requested", _item.Id, request.Title);
         });
-        app.MapPost("/work/{id}/accept", (long id, Registry registry, FileRoom room, StyleBook styles, AuditLog audit) =>
+        app.MapPost("/work/{id}/accept", (long id, Registry registry, FileRoom room, StyleBook styles, CodeRoom code, WorkStore work, AuditLog audit) =>
         {
             if (styles.Accept(id)) return _done(true, audit, "guide_accepted", id, "");
+            //Code that wasn't taken over isn't a document of ours
+            if (code.Show(id) != null) return _done(work.Close(id), audit, "code_left", id, "");
             bool _isDone = registry.Accept(id);
             if (_isDone) room.WriteOutgoing();
             return _done(_isDone, audit, "accepted", id, "");
+        });
+        app.MapPost("/work/{id}/code", (long id, CodeRoom code, WorkStore work, AuditLog audit) =>
+        {
+            if (work.Get(id)?.Status != WorkStatus.InOffice) return Results.BadRequest(Texts.CodeGone);
+            try
+            {
+                string _branch = code.HandOver(id);
+                work.Close(id);
+                audit.Write(Staff.Owner, "code_taken", id, _branch);
+                return Results.Ok();
+            }
+            catch (CodeException ex)
+            {
+                return Results.BadRequest(ex.Message);
+            }
         });
         app.MapPost("/work/{id}/copy", (long id, bool keep, FileRoom room, AuditLog audit) => _done(room.SettleCopy(id, keep), audit, keep ? "copy_registered" : "copy_deleted", id, ""));
         app.MapPost("/work/{id}/answer", (long id, OwnerAnswer answer, WorkStore work, AuditLog audit)
@@ -53,6 +71,36 @@ public static class CompanyApi
         _mapLetters(app);
         _mapRegistry(app);
         _mapMemory(app);
+        _mapBills(app);
+    }
+
+    private static void _mapBills(WebApplication app)
+    {
+        app.MapGet("/bills", (BillBook bills) => bills.All());
+        app.MapPost("/bills", (BillEdit edit, BillBook bills, AuditLog audit) => _write(() =>
+        {
+            (Bill _bill, bool _isNew) = bills.Add(edit, BillState.Open, null);
+            if (!_isNew) throw new BillRefusedException(string.Format(Texts.BillTwice, _bill.Partner));
+            audit.Write(Staff.Owner, "bill_added", null, "#" + _bill.Id);
+        }));
+        app.MapPut("/bills/{id}", (long id, BillEdit edit, BillBook bills, AuditLog audit) => _write(() =>
+        {
+            if (bills.Change(id, edit)) audit.Write(Staff.Owner, "bill_changed", null, "#" + id);
+        }));
+        app.MapPost("/bills/{id}/state", (long id, BillMove move, BillBook bills, AuditLog audit) => _done(bills.Move(id, move.State, move.PaidAt), audit, "bill_" + move.State.ToString().ToLower(), null, "#" + id));
+    }
+
+    private static IResult _write(Action step)
+    {
+        try
+        {
+            step();
+            return Results.Ok();
+        }
+        catch (BillRefusedException ex)
+        {
+            return Results.BadRequest(ex.Message);
+        }
     }
 
     private static void _mapMemory(WebApplication app)

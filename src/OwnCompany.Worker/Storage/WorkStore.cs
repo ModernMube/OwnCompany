@@ -15,6 +15,7 @@ public record NewWork(string Title, string Details, string SourceType, string So
     public bool IsUrgent { get; init; }
     public bool IsCareful { get; init; }
     public string? RegistryNo { get; init; }
+    public string? Project { get; init; }
     public DateTime Created { get; init; } = DateTime.UtcNow;
 }
 
@@ -26,7 +27,7 @@ public class WorkStore
 {
     private const int _maxDepth = 3;
     private const int _approvalHours = 72;
-    private const string _columns = "Id, ParentId, Title, Details, SourceType, SourceRef, Assignee, Status, OfficeKind, Created, DueAt, Schedule, RegistryNo, Attempts, StartAt, Urgent, Postponed, Careful";
+    private const string _columns = "Id, ParentId, Title, Details, SourceType, SourceRef, Assignee, Status, OfficeKind, Created, DueAt, Schedule, RegistryNo, Attempts, StartAt, Urgent, Postponed, Careful, Project";
     private const string _open = "Status NOT IN ('Closed', 'Rejected')";
     private const string _queued = "CASE WHEN Assignee IN ('adam', 'szintia') THEN 'New' ELSE 'Assigned' END";
     private const string _canWait = "Urgent=0 AND Assignee<>'szintia' AND (DueAt IS NULL OR DueAt >= $dueBy)";
@@ -162,6 +163,9 @@ public class WorkStore
         _dropReminder(s, id);
         return true;
     }
+
+    /// <summary>Same, for what isn't a document.</summary>
+    public bool Close(long id) => _db.InTransaction(s => Accept(s, id));
 
     /// <summary>The owner's answer. Whoever put the task in the office gets it back with a clean slate.</summary>
     public bool Answer(long id, string text) => _db.InTransaction(s => AnswerIn(s, id, text));
@@ -308,9 +312,28 @@ public class WorkStore
         if (item.DueAt == null) return;
         DateTime _when = item.DueAt.Value.AddHours(item.DueAt > DateTime.UtcNow.AddHours(24) ? -24 : -2);
         if (_when < DateTime.UtcNow) return;
-        WorkItem _reminder = _add(s, new NewWork(string.Format(Texts.DueSoon, item.Title, item.Id), "", "reminder", $"due:{item.Id}:{_when:yyyyMMddHHmm}") { Status = WorkStatus.Scheduled, DueAt = _when });
-        s.Exec("UPDATE WorkItems SET Status='Scheduled' WHERE Id=$id AND Status='Rejected'", ("$id", _reminder.Id));
+        SetReminder(s, $"due:{item.Id}:{_when:yyyyMMddHHmm}", string.Format(Texts.DueSoon, item.Title, item.Id), _when);
     }
+
+    /// <summary>One that was dropped before comes back, with what it should say now.</summary>
+    internal static void SetReminder(DbSession s, string sourceRef, string text, DateTime when)
+    {
+        WorkItem _reminder = _add(s, new NewWork(text, "", "reminder", sourceRef) { Status = WorkStatus.Scheduled, DueAt = when });
+        s.Exec("UPDATE WorkItems SET Status='Scheduled', Title=$text WHERE Id=$id AND Status='Rejected'", ("$id", _reminder.Id), ("$text", text));
+    }
+
+    internal static void DropReminders(DbSession s, string sourceRef) => _dropByRef(s, sourceRef);
+
+    /// <summary>An invoice goes to Zsuzsa. If she had it before, she looks at it again, what's in her books already won't get in twice.</summary>
+    internal static void HandInvoice(DbSession s, RegistryEntry document)
+    {
+        WorkItem _item = _add(s, new NewWork(string.Format(Texts.RecordInvoice, document.Subject), "", "invoice", document.No) { Assignee = Staff.Zsuzsa, Status = WorkStatus.Assigned, RegistryNo = document.No });
+        s.Exec("UPDATE WorkItems SET Status='Assigned', Attempts=0 WHERE Id=$id AND Status IN ('Closed', 'Rejected')", ("$id", _item.Id));
+    }
+
+    /// <summary>It isn't an invoice after all.</summary>
+    internal static void TakeBackInvoice(DbSession s, string registryNo)
+        => s.Exec($"UPDATE WorkItems SET Status='Rejected', OfficeKind=NULL WHERE SourceType='invoice' AND SourceRef=$no AND {_open}", ("$no", registryNo));
 
     private static void _dropReminder(DbSession s, long id)
     {
@@ -330,12 +353,12 @@ public class WorkStore
             throw new ArgumentException($"tasks can't be split more than {_maxDepth} levels deep");
 
         s.Exec("""
-            INSERT OR IGNORE INTO WorkItems(ParentId, Title, Details, SourceType, SourceRef, Assignee, Status, Created, DueAt, StartAt, Schedule, Urgent, Careful, RegistryNo)
-            VALUES($parent, $title, $details, $type, $ref, $assignee, $status, $created, $due, $start, $schedule, $urgent, $careful, $registry)
+            INSERT OR IGNORE INTO WorkItems(ParentId, Title, Details, SourceType, SourceRef, Assignee, Status, Created, DueAt, StartAt, Schedule, Urgent, Careful, RegistryNo, Project)
+            VALUES($parent, $title, $details, $type, $ref, $assignee, $status, $created, $due, $start, $schedule, $urgent, $careful, $registry, $project)
             """,
             ("$parent", work.ParentId), ("$title", work.Title), ("$details", work.Details), ("$type", work.SourceType),
             ("$ref", work.SourceRef), ("$assignee", work.Assignee), ("$status", work.Status), ("$created", work.Created),
-            ("$due", work.DueAt), ("$start", work.StartAt), ("$schedule", work.Schedule), ("$urgent", work.IsUrgent), ("$careful", work.IsCareful), ("$registry", work.RegistryNo));
+            ("$due", work.DueAt), ("$start", work.StartAt), ("$schedule", work.Schedule), ("$urgent", work.IsUrgent), ("$careful", work.IsCareful), ("$registry", work.RegistryNo), ("$project", work.Project));
 
         return s.Query($"SELECT {_columns} FROM WorkItems WHERE SourceType=$type AND SourceRef=$ref", _read,
             ("$type", work.SourceType), ("$ref", work.SourceRef)).Single();
@@ -396,5 +419,6 @@ public class WorkStore
         r.IsDBNull(14) ? null : Core.Db.ReadUtc(r, 14),
         r.GetBoolean(15),
         r.GetBoolean(16),
-        r.GetBoolean(17));
+        r.GetBoolean(17),
+        r.IsDBNull(18) ? null : r.GetString(18));
 }

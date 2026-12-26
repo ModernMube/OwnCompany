@@ -25,6 +25,7 @@ public class CompanyDb : Db
             Urgent INTEGER NOT NULL DEFAULT 0,
             Postponed INTEGER NOT NULL DEFAULT 0,
             Careful INTEGER NOT NULL DEFAULT 0,
+            Project TEXT,
             UNIQUE(SourceType, SourceRef));
         CREATE INDEX IF NOT EXISTS IX_WorkItems_Status ON WorkItems(Status, Assignee);
 
@@ -159,6 +160,35 @@ public class CompanyDb : Db
             At TEXT NOT NULL,
             WorkItemId INTEGER REFERENCES WorkItems(Id));
 
+        CREATE TABLE IF NOT EXISTS Bills(
+            Id INTEGER PRIMARY KEY AUTOINCREMENT,
+            Direction TEXT NOT NULL,
+            Kind TEXT NOT NULL,
+            Partner TEXT NOT NULL,
+            Number TEXT NOT NULL,
+            Amount TEXT,
+            Currency TEXT NOT NULL,
+            Issued TEXT,
+            Due TEXT,
+            State TEXT NOT NULL,
+            PaidAt TEXT,
+            RegistryNo TEXT,
+            Note TEXT NOT NULL,
+            Created TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS BillEvents(
+            BillId INTEGER PRIMARY KEY REFERENCES Bills(Id),
+            State TEXT NOT NULL);
+
+        CREATE TABLE IF NOT EXISTS CodeJobs(
+            WorkItemId INTEGER PRIMARY KEY REFERENCES WorkItems(Id),
+            Project TEXT NOT NULL,
+            Path TEXT NOT NULL,
+            Branch TEXT NOT NULL,
+            Base TEXT NOT NULL,
+            CheckCommand TEXT NOT NULL,
+            CheckOk INTEGER,
+            CheckOutput TEXT NOT NULL);
+
         CREATE TABLE IF NOT EXISTS CalendarEvents(
             WorkItemId INTEGER PRIMARY KEY REFERENCES WorkItems(Id),
             State TEXT NOT NULL);
@@ -194,6 +224,7 @@ public class CompanyDb : Db
         _addColumn("WorkItems", "Urgent", "INTEGER NOT NULL DEFAULT 0");
         _addColumn("WorkItems", "Postponed", "INTEGER NOT NULL DEFAULT 0");
         _addColumn("WorkItems", "Careful", "INTEGER NOT NULL DEFAULT 0");
+        _addColumn("WorkItems", "Project", "TEXT");
         if (Count("SELECT COUNT(*) FROM pragma_table_info('Registry') WHERE name='Status'") == 0) _takeOverLetters(Path.Combine(options.DataFolder, "documents") + Path.DirectorySeparatorChar);
         Exec("CREATE INDEX IF NOT EXISTS IX_WorkItems_Registry ON WorkItems(RegistryNo);"
             + "CREATE TRIGGER IF NOT EXISTS Registry_NewWork AFTER INSERT ON WorkItems WHEN NEW.RegistryNo IS NOT NULL " + _follow

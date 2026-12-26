@@ -1,11 +1,12 @@
 using OwnCompany.Core;
 using OwnCompany.Worker.Claude;
+using OwnCompany.Worker.Code;
 using OwnCompany.Worker.Storage;
 
 namespace OwnCompany.Worker.Agents;
 
 /// <summary>What all desks need to do their work.</summary>
-public record DeskTools(WorkStore Work, Registry Registry, LetterDesk Letters, MemoryStore Memory, StyleBook Styles, OwnerChat Chat, AgentRunner Runner, AuditLog Audit, TokenMeter Meter, OwnerTime Time, PlanQuota Quota, StaffFiles Staff, WorkerOptions Options, ILoggerFactory Logs);
+public record DeskTools(WorkStore Work, Registry Registry, LetterDesk Letters, MemoryStore Memory, StyleBook Styles, BillBook Bills, CodeRoom Code, OwnerChat Chat, AgentRunner Runner, AuditLog Audit, TokenMeter Meter, OwnerTime Time, PlanQuota Quota, StaffFiles Staff, WorkerOptions Options, ILoggerFactory Logs);
 
 /// <summary>
 /// An agent's desk: takes their tasks one at a time, watches the clock, and sorts out what to do when it goes wrong.
@@ -25,6 +26,8 @@ public abstract class Desk : BackgroundService
         Tools = tools;
         _log = tools.Logs.CreateLogger("Desk." + agent);
     }
+
+    protected virtual int Minutes => Tools.Options.RunTimeoutMinutes;
 
     /// <summary>One full run. Throw AgentFailedException if it can't be done.</summary>
     protected abstract Task Handle(WorkItem item, CancellationToken token);
@@ -47,7 +50,7 @@ public abstract class Desk : BackgroundService
     {
         using (CancellationTokenSource _clock = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
-            _clock.CancelAfter(TimeSpan.FromMinutes(Tools.Options.RunTimeoutMinutes));
+            _clock.CancelAfter(TimeSpan.FromMinutes(Minutes));
             try
             {
                 await Handle(item, _clock.Token);
@@ -59,7 +62,7 @@ public abstract class Desk : BackgroundService
             }
             catch (OperationCanceledException) when (_clock.IsCancellationRequested && !token.IsCancellationRequested)
             {
-                return _failed(item, $"not finished in {Tools.Options.RunTimeoutMinutes} minutes");
+                return _failed(item, $"not finished in {Minutes} minutes");
             }
             catch (WorkPausedException ex)
             {

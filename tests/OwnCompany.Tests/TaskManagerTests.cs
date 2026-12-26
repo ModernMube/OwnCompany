@@ -64,11 +64,11 @@ public class TaskManagerTests
     }
 
     [Fact]
-    public async Task Adam_cannot_use_somebody_who_has_not_started()
+    public async Task Adam_cannot_use_somebody_who_isnt_there()
     {
         await using Office _office = new Office();
-        _office.Claude.AdamScript.Enqueue(FakeClaude.Calls("work_assign", new { assignee = "zsuzsa", title = "x", details = "x" }));
-        _office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "question", text = "Zsuzsa még nem dolgozik." }));
+        _office.Claude.AdamScript.Enqueue(FakeClaude.Calls("work_assign", new { assignee = "gizi", title = "x", details = "x" }));
+        _office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "question", text = "Nincs ilyen kolléga." }));
         _office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
         await _office.StartWorker();
         using CompanyClient _client = _office.Client;

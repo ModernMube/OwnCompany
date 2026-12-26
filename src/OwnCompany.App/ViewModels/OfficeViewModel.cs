@@ -20,7 +20,7 @@ public partial class OfficeViewModel : ObservableObject
     [ObservableProperty] private string _message = "";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSelected), nameof(IsEmpty), nameof(IsResult), nameof(IsMailable), nameof(IsPlain), nameof(AcceptText), nameof(AnswerText), nameof(AnswerHint), nameof(IsCopy), nameof(IsFreshMail), nameof(HasButtons))]
+    [NotifyPropertyChangedFor(nameof(HasSelected), nameof(IsEmpty), nameof(IsResult), nameof(IsMailable), nameof(IsPlainResult), nameof(IsPlain), nameof(AcceptText), nameof(AnswerText), nameof(AnswerHint), nameof(IsCopy), nameof(IsFreshMail), nameof(HasButtons))]
     private WorkCard? _selected;
 
     [ObservableProperty]
@@ -30,6 +30,10 @@ public partial class OfficeViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsLetter), nameof(IsWriting), nameof(IsOnTheWay), nameof(LetterNote), nameof(LetterError), nameof(IsPlain), nameof(IsFreshMail), nameof(HasButtons), nameof(AcceptText), nameof(AnswerText), nameof(AnswerHint))]
     private OutgoingLetter? _letter;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCode), nameof(IsMailable), nameof(IsPlainResult), nameof(CodeTitle), nameof(CodeFacts), nameof(TakeQuestion), nameof(AcceptText))]
+    private CodeWork? _code;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LetterNote), nameof(SendQuestion))]
@@ -56,7 +60,19 @@ public partial class OfficeViewModel : ObservableObject
     public Person Hostess => Person.Of(Staff.Szintia);
     public bool IsResult => Selected?.Item.OfficeKind == OfficeItemKind.Result;
     public bool IsGuide => Selected?.Item.SourceType == "guide";
-    public bool IsMailable => IsResult && !IsGuide;
+    public bool IsMailable => IsResult && !IsGuide && !HasCode;
+    public bool IsPlainResult => IsResult && !HasCode;
+
+    public bool HasCode => Code != null;
+    public string CodeTitle => $"Kód: {Code?.Project}, {Code?.Files.Count} fájl változott";
+    public string CodeFacts => Code == null ? "" : Code.IsCheckOk switch
+    {
+        true => $"Az ellenőrzés sikeres volt ezen a változaton: {Code.Check}",
+        false => $"Az ellenőrzés hibával zárult ezen a változaton: {Code.Check}",
+        _ => "Ezen a változaton nem futott ellenőrzés."
+    };
+    public string TakeQuestion => $"A kód új ágként kerül a projektedbe, {Code?.Branch} néven. A fájljaid és az ág, amin most vagy, nem változnak."
+        + (Code?.IsCheckOk == true ? "" : "\n\n" + CodeFacts);
     public bool HasDocument => Document != null;
     public bool IsMail => Document?.IsMail == true;
 
@@ -89,7 +105,7 @@ public partial class OfficeViewModel : ObservableObject
 
     /// <summary>A copy from the archive the owner changed. There are only three things to do with that.</summary>
     public bool IsCopy => Selected?.Item.SourceType == "copy";
-    public string AcceptText => IsCopy ? "Maradjon ott" : IsLetter ? "Lezárom küldés nélkül" : IsResult && IsGuide ? "Jó lesz, használják" : IsResult ? "Rendben, lezárom" : HasDocument ? "Elintéztem, lezárom" : "Lezárom válasz nélkül";
+    public string AcceptText => IsCopy ? "Maradjon ott" : IsLetter ? "Lezárom küldés nélkül" : HasCode ? "Lezárom átvétel nélkül" : IsResult && IsGuide ? "Jó lesz, használják" : IsResult ? "Rendben, lezárom" : HasDocument ? "Elintéztem, lezárom" : "Lezárom válasz nélkül";
     public string AnswerText => IsResult || IsLetter ? "Visszaadom javításra" : HasDocument ? "Átadom a csapatnak" : "Válaszolok";
     public string AnswerHint => IsResult || IsLetter ? "Mit javítsanak rajta?" : IsMail ? "Mit csináljanak vele, vagy mi legyen a válaszban?" : HasDocument ? "Mit csináljanak vele?" : "A válaszod";
 
@@ -122,6 +138,7 @@ public partial class OfficeViewModel : ObservableObject
         Message = "";
         Document = null;
         Letter = null;
+        Code = null;
         await _keeping;
         await _load();
     }
@@ -152,6 +169,19 @@ public partial class OfficeViewModel : ObservableObject
         });
         if (_problem != null) Message = _problem;
         else await _load();
+    }
+
+    /// <summary>Bálint's branch goes into the owner's repository, and that's the end of the task.</summary>
+    [RelayCommand]
+    private async Task TakeCode()
+    {
+        string? _problem = null;
+        await _act(async id =>
+        {
+            _problem = await _client.TakeCode(id);
+            return _problem == null;
+        });
+        if (_problem != null) Message = _problem;
     }
 
     private LetterEdit _edited => new LetterEdit(To, Subject, Body);
@@ -221,6 +251,7 @@ public partial class OfficeViewModel : ObservableObject
             WorkDetails? _details = _id == null ? null : await _client.Details(_id.Value);
             if (_id != Selected?.Item.Id) return;
             _takeLetter(_details?.Letter);
+            Code = _details?.Code;
             List<WorkNote> _said = _details?.Notes ?? new List<WorkNote>();
             //The draft is in the letter below, no need to read it twice
             if (IsLetter && _said.LastOrDefault() is { } _draft && _draft.Author != Staff.Owner && _draft.Text.StartsWith(Letter!.Body)) _said = _said.SkipLast(1).ToList();

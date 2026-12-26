@@ -159,6 +159,21 @@ public class CompanyClient : IDisposable
 
     public async Task<string?> RestoreMemory(long id) => await _problem(await _http.PostAsync($"/memory/{id}/restore", null));
 
+    public async Task<List<Bill>> Bills() => (await _http.GetFromJsonAsync<List<Bill>>("/bills"))!;
+
+    /// <summary>Without an id it's a new one.</summary>
+    public async Task<string?> SaveBill(long? id, BillEdit edit)
+        => await _problem(id == null ? await _http.PostAsJsonAsync("/bills", edit) : await _http.PutAsJsonAsync($"/bills/{id}", edit));
+
+    public async Task<bool> MoveBill(long id, BillMove move) => _done(await _http.PostAsJsonAsync($"/bills/{id}/state", move));
+
+    /// <summary>The code goes into the owner's repository as a new branch, and the task is closed.</summary>
+    public async Task<string?> TakeCode(long workId) => await _problem(await _patient.PostAsync($"/work/{workId}/code", null));
+
+    public async Task<string?> SetProject(string path, string check) => await _problem(await _http.PostAsJsonAsync("/setup/projects", new CodeProject("", path, check)));
+
+    public async Task ForgetProject(string name) => (await _http.PostAsync("/setup/projects/forget?name=" + Uri.EscapeDataString(name), null)).EnsureSuccessStatusCode();
+
     public async Task<string?> LearnFromMail() => await _problem(await _http.PostAsync("/style/mail", null));
 
     public async Task<string?> LearnFromCode(string folder) => await _problem(await _http.PostAsJsonAsync("/style/code", new CodeFolder(folder)));

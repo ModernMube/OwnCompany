@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 using System.Xml;
+using MimeKit;
 using OwnCompany.Worker.Mail;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
@@ -31,6 +32,29 @@ public static class DocumentText
         {
             return "";
         }
+    }
+
+    /// <summary>What's attached to a saved mail, as text. Only the first few, nobody sends more invoices than that at once.</summary>
+    public static List<(string name, string text)> Attachments(string path)
+    {
+        List<(string name, string text)> _all = new List<(string name, string text)>();
+        using (MimeMessage _mail = MimeMessage.Load(path))
+        {
+            foreach (MimePart _part in _mail.BodyParts.OfType<MimePart>().Where(p => Path.GetExtension(p.FileName ?? "").ToLowerInvariant() is ".pdf" or ".docx" or ".xlsx" or ".txt" or ".csv").Take(5))
+            {
+                string _file = Path.GetTempFileName();
+                try
+                {
+                    using (FileStream _to = File.Create(_file)) _part.Content?.DecodeTo(_to);
+                    _all.Add((_part.FileName!, Read(_file, _part.FileName!)));
+                }
+                finally
+                {
+                    File.Delete(_file);
+                }
+            }
+        }
+        return _all;
     }
 
     private static string _read(string path, string type) => type switch

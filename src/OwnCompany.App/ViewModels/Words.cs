@@ -130,6 +130,7 @@ public static class Words
         "file" or "copy" => "Fájl",
         "reminder" => "Emlékeztető",
         "guide" => "Stílus",
+        "invoice" => "Iktató",
         _ => "Munkatárs"
     };
 
@@ -141,6 +142,11 @@ public static class Words
         "monthly" => "havonta",
         _ => ""
     };
+
+    public static string Money(decimal? amount, string currency)
+        => amount == null ? "összeg nélkül" : amount.Value.ToString(amount == decimal.Truncate(amount.Value) ? "N0" : "N2", _hungarian) + " " + (currency == "HUF" ? "Ft" : currency);
+
+    public static string Day(DateOnly? day) => day?.ToString("yyyy.MM.dd.", CultureInfo.InvariantCulture) ?? "-";
 
     public static string When(DateTime utc)
     {

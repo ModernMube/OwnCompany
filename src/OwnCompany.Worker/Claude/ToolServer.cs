@@ -67,7 +67,7 @@ public class ToolServer
         string _input = call["arguments"]?.ToJsonString() ?? "{}";
         lock (run)
         {
-            _audit.Write(run.Agent, "tool:" + _name, run.WorkItemId, _name.StartsWith("memory_") ? "" : _input);
+            _audit.Write(run.Agent, "tool:" + _name, run.WorkItemId, _forLog(_name, call["arguments"]));
             try
             {
                 AgentTool _tool = run.Tools.FirstOrDefault(t => t.Name == _name) ?? throw new ArgumentException($"no such tool: {_name}");
@@ -80,6 +80,10 @@ public class ToolServer
             }
         }
     }
+
+    /// <summary>The log is forever, so what's remembered stays out of it, and so do whole files of code.</summary>
+    private static string _forLog(string tool, JsonNode? input)
+        => tool.StartsWith("memory_") ? "" : tool.StartsWith("file_") ? input?["path"]?.ToString() ?? "" : input?.ToJsonString() ?? "{}";
 
     private static object _text(string text, bool failed) => new { content = new[] { new { type = "text", text } }, isError = failed };
 

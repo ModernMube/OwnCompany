@@ -17,7 +17,8 @@ public static class ToolBridge
             await _socket.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), token);
             return new NetworkStream(_socket, true);
         };
-        using (HttpClient _http = new HttpClient(_handler))
+        //A tool may run somebody's tests, the time limit is the worker's business
+        using (HttpClient _http = new HttpClient(_handler) { Timeout = Timeout.InfiniteTimeSpan })
         {
             while (await Console.In.ReadLineAsync() is { } _line)
             {

@@ -4,7 +4,7 @@
         xmlns:v="using:OwnCompany.App.Views"
         x:Class="OwnCompany.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Title="OwnCompany" Width="1240" Height="840" MinWidth="920" MinHeight="640"
+        Title="OwnCompany" Width="1240" Height="840" MinWidth="1120" MinHeight="640"
         Icon="/Assets/desk.png"
         Background="{DynamicResource Floor}" Foreground="{DynamicResource Ink}">
   <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" Margin="24,18,24,24">
@@ -39,6 +39,7 @@
           <RadioButton Classes="room" GroupName="Room" Content="Munkaterület" IsChecked="{Binding IsInWorkspace, Mode=OneWay}" />
           <RadioButton Classes="room" GroupName="Room" Content="Iktató" IsChecked="{Binding IsInRegistry}" />
           <RadioButton Classes="room" GroupName="Room" Content="Memória" IsChecked="{Binding IsInMemory}" />
+          <RadioButton Classes="room" GroupName="Room" Content="Pénzügy" IsChecked="{Binding IsInFinance}" />
         </StackPanel>
       </Border>
     </DockPanel>
@@ -84,6 +85,7 @@
       <v:WorkspaceView DataContext="{Binding Workspace}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsInWorkspace}" />
       <v:RegistryView DataContext="{Binding Registry}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsInRegistry}" />
       <v:MemoryView DataContext="{Binding Memory}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsInMemory}" />
+      <v:FinanceView DataContext="{Binding Finance}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsInFinance}" />
     </Panel>
   </Grid>
 </Window>
