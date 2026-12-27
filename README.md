@@ -39,13 +39,15 @@ Az `src/Assets` portréi változtatás nélkül épülnek be az alkalmazásba. H
 ## Futtatható változat
 
 A GitHubon az Actions lapon a „Build the program” sornál a Run workflow gomb fordítja le a programot, magától nem indul el. A futás oldalának alján,
-az Artifacts résznél 90 napig tölthető le a három csomag. Külön telepített .NET nem kell hozzájuk, Claude Code igen.
+az Artifacts résznél 90 napig tölthető le az öt csomag. Külön telepített .NET nem kell hozzájuk, Claude Code igen.
 
 | Rendszer | Csomag | Mit kell elindítani |
 | --- | --- | --- |
 | Windows (x64) | `OwnCompany-0.1.0-windows-x64.zip` | `OwnCompany.App.exe` |
+| Windows (ARM64) | `OwnCompany-0.1.0-windows-arm64.zip` | `OwnCompany.App.exe` |
 | macOS (Apple Silicon) | `OwnCompany-0.1.0-macos-arm64.zip` | `OwnCompany.app` |
 | Linux (x64) | `OwnCompany-0.1.0-linux-x64.tar.gz` | `OwnCompany.App` |
+| Linux (ARM64) | `OwnCompany-0.1.0-linux-arm64.tar.gz` | `OwnCompany.App` |
 
 A mappa fájljait együtt kell tartani, mert az alkalmazás a mellette lévő workert indítja el. A verziószám a `Directory.Build.props` fájlból jön.
 A csomagok nincsenek fejlesztői tanúsítvánnyal aláírva, ezért a macOS és a Windows első indításkor figyelmeztet. macOS-en a Rendszerbeállítások
