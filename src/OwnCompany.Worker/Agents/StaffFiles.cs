@@ -16,6 +16,7 @@ public class StaffFiles
     private readonly WorkerOptions _options;
     private Dictionary<string, Changes> _changes;
 
+    /// <summary>What the owner changed on somebody, null is still the original.</summary>
     private record Changes(string? Name, string? Prompt, string? Model, string? Effort, long FaceVersion);
 
     public StaffFiles(CompanyDb db, WorkerOptions options)
@@ -52,8 +53,12 @@ public class StaffFiles
             + $"The rules of the company, they win over anything above:\n{_rules(_who)}";
     }
 
-    public StaffProfile Profile(StaffMember who) => new StaffProfile(who.Id, NameOf(who.Id), who.Role, who.IsActive, _of(who.Id)?.Prompt ?? who.Prompt, who.Prompt, _rules(who),
-        ModelOf(who.Id), _models.Append(_options.Model).Distinct().ToList(), EffortOf(who.Id, false), _efforts.ToList());
+    public StaffProfile Profile(StaffMember who)
+    {
+        List<string> _choices = _models.Append(_options.Model).Distinct().ToList();
+        return new StaffProfile(who.Id, NameOf(who.Id), who.Role, who.IsActive, _of(who.Id)?.Prompt ?? who.Prompt, who.Prompt, _rules(who),
+            ModelOf(who.Id), _choices, EffortOf(who.Id, false), _efforts.ToList());
+    }
 
     /// <summary>Returns what's wrong with it, or null if it's saved. Counts from the next task on.</summary>
     public string? Save(string id, StaffEdit edit)
@@ -67,7 +72,8 @@ public class StaffFiles
         if (_prompt.Length > _longestPrompt) return string.Format(Texts.PromptTooLong, _longestPrompt);
         if (!Profile(_who).Models.Contains(edit.Model) || !_efforts.Contains(edit.Effort)) return Texts.UnknownModel;
 
-        long _face = edit.Face != null ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : edit.IsFaceDropped ? 0 : FaceVersionOf(id);
+        long _face = edit.IsFaceDropped ? 0 : FaceVersionOf(id);
+        if (edit.Face != null) _face = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         _db.Exec("""
             INSERT INTO StaffFiles(Agent, Name, Prompt, Model, Effort, FaceVersion, Face) VALUES($id, $name, $prompt, $model, $effort, $version, $face)
             ON CONFLICT(Agent) DO UPDATE SET Name=excluded.Name, Prompt=excluded.Prompt, Model=excluded.Model, Effort=excluded.Effort,

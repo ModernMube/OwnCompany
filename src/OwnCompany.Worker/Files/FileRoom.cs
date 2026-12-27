@@ -21,7 +21,8 @@ public class FileRoom
     private readonly SemaphoreSlim _door = new SemaphoreSlim(1);
     private Dictionary<string, NasFile> _lastLook = new Dictionary<string, NasFile>();
 
-    public FileRoom(CompanyDb db, Registry registry, DailyFolder daily, NasLink nas, OwnerChat chat, OwnerTime time, AuditLog audit, WorkerOptions options, ILogger<FileRoom> log)
+    public FileRoom(CompanyDb db, Registry registry, DailyFolder daily, NasLink nas, OwnerChat chat, OwnerTime time, AuditLog audit,
+        WorkerOptions options, ILogger<FileRoom> log)
     {
         _db = db;
         _registry = registry;
@@ -80,7 +81,9 @@ public class FileRoom
         _registry.Pack();
     }
 
-    /// <summary>Takes over to the NAS what was closed a day ago, then deletes it here.</summary>
+    /// <summary>
+    /// Takes over to the NAS what was closed a day ago, then deletes it here. Not if somebody has touched it since the copy was made.
+    /// </summary>
     public void PutAway(NasSession nas)
     {
         NasException? _trouble = null;
@@ -96,10 +99,11 @@ public class FileRoom
             string _hash = DailyFolder.HashOf(_entry.Path);
             if (_hash != _entry.Hash) _audit.Write("archive", "changed_since_registered", null, _entry.No);
             string _name = _entry.Type == DocumentType.Mail ? DailyFolder.NameOf(_entry.No, _entry.Subject) + ".eml" : Path.GetFileName(_entry.Path);
-            string _folder = $"{(_entry.Direction == DocumentDirection.In ? NasLink.Inbox : NasLink.Outbox)}/{_time.ToLocal(_entry.At):yyyy'/'MM}";
+            string _folder = _entry.Direction == DocumentDirection.In ? NasLink.Inbox : NasLink.Outbox;
             try
             {
-                _registry.SetArchived(_entry.Id, nas.Upload(_entry.Path, $"{_folder}/{_name}"), _hash);
+                string _there = nas.Upload(_entry.Path, $"{_folder}/{_time.ToLocal(_entry.At):yyyy'/'MM}/{_name}");
+                _registry.SetArchived(_entry.Id, _there, _hash);
                 _audit.Write("archive", "archived", null, _entry.No);
             }
             catch (NasException ex) when (nas.IsAlive)
@@ -109,7 +113,6 @@ public class FileRoom
         }
         foreach (RegistryEntry _entry in _registry.ToClear())
         {
-            //Somebody may have touched it since the copy was made
             if (File.Exists(_entry.Path) && DailyFolder.HashOf(_entry.Path) != _entry.Hash) continue;
             DailyFolder.Remove(_entry.Path!);
             _registry.SetFile(_entry.Id, null, _entry.Hash);
@@ -125,7 +128,8 @@ public class FileRoom
         try
         {
             if (File.Exists(entry.Path)) return new FetchedCopy(entry.Path, null);
-            string? _here = _db.Query("SELECT Path FROM Copies WHERE RegistryId=$id AND WorkItemId IS NULL", r => r.GetString(0), ("$id", entry.Id)).FirstOrDefault(File.Exists);
+            List<string> _copies = _db.Query("SELECT Path FROM Copies WHERE RegistryId=$id AND WorkItemId IS NULL", r => r.GetString(0), ("$id", entry.Id));
+            string? _here = _copies.FirstOrDefault(File.Exists);
             if (_here != null)
             {
                 _db.Exec("UPDATE Copies SET At=$now WHERE Path=$path", ("$now", DateTime.UtcNow), ("$path", _here));
@@ -138,7 +142,8 @@ public class FileRoom
             string _hash = DailyFolder.HashOf(_temp);
             if (_hash != entry.Hash) _audit.Write("archive", "differs_from_registered", null, entry.No);
             string _path = _daily.FreePath(entry.ArchivePath[(entry.ArchivePath.LastIndexOf('/') + 1)..]);
-            _db.Exec("INSERT INTO Copies(RegistryId, Path, Hash, At) VALUES($id, $path, $hash, $now)", ("$id", entry.Id), ("$path", _path), ("$hash", _hash), ("$now", DateTime.UtcNow));
+            _db.Exec("INSERT INTO Copies(RegistryId, Path, Hash, At) VALUES($id, $path, $hash, $now)",
+                ("$id", entry.Id), ("$path", _path), ("$hash", _hash), ("$now", DateTime.UtcNow));
             File.Move(_temp, _path);
             _audit.Write("archive", "fetched", null, entry.No);
             return new FetchedCopy(_path, null);
@@ -157,14 +162,20 @@ public class FileRoom
     /// <summary>A copy goes after a day, the original is in the archive. If the owner worked on it, they get to decide.</summary>
     public void CleanCopies()
     {
-        List<(long id, string path, string hash, string no)> _old = _db.Query("SELECT c.Id, c.Path, c.Hash, r.No FROM Copies c JOIN Registry r ON r.Id=c.RegistryId WHERE c.At<=$limit AND c.WorkItemId IS NULL",
-            r => (r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3)), ("$limit", DateTime.UtcNow.AddHours(-_options.ArchiveHours)));
+        List<(long id, string path, string hash, string no)> _old = _db.Query("""
+            SELECT c.Id, c.Path, c.Hash, r.No FROM Copies c JOIN Registry r ON r.Id=c.RegistryId WHERE c.At<=$limit AND c.WorkItemId IS NULL
+            """, r => (r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3)), ("$limit", DateTime.UtcNow.AddHours(-_options.ArchiveHours)));
         foreach ((long id, string path, string hash, string no) in _old)
         {
             if (File.Exists(path) && DailyFolder.HashOf(path) != hash)
             {
-                _db.InTransaction(s => s.Exec("UPDATE Copies SET WorkItemId=$work WHERE Id=$id", ("$id", id), ("$work",
-                    WorkStore.AskOwner(s, new NewWork(string.Format(Texts.CopyChanged, Path.GetFileName(path)), path, "copy", id.ToString()) { Assignee = Staff.Brigi }, string.Format(Texts.CopyQuestion, no, path)).Id)));
+                string _title = string.Format(Texts.CopyChanged, Path.GetFileName(path));
+                NewWork _question = new NewWork(_title, path, "copy", id.ToString()) { Assignee = Staff.Brigi };
+                _db.InTransaction(s =>
+                {
+                    WorkItem _asked = WorkStore.AskOwner(s, _question, string.Format(Texts.CopyQuestion, no, path));
+                    return s.Exec("UPDATE Copies SET WorkItemId=$work WHERE Id=$id", ("$work", _asked.Id), ("$id", id));
+                });
                 continue;
             }
             DailyFolder.Remove(path);
@@ -172,7 +183,10 @@ public class FileRoom
         }
     }
 
-    /// <summary>The owner's word on a changed copy: it's either a new document or it can go. False if it's been settled already.</summary>
+    /// <summary>
+    /// The owner's word on a changed copy: it's either a new document or it can go. The old number is taken off its name, it gets its own.
+    /// False if it's been settled already.
+    /// </summary>
     public bool SettleCopy(long workId, bool keep)
     {
         string? _path = _db.Query("SELECT Path FROM Copies WHERE WorkItemId=$id", r => r.GetString(0), ("$id", workId)).FirstOrDefault();
@@ -181,7 +195,6 @@ public class FileRoom
         {
             string _temp = _daily.Unfinished();
             File.Copy(_path, _temp);
-            //Without the old number, it gets its own
             _register(_temp, Path.GetFileName(_path).Split(' ', 2).Last(), Texts.FromOwner);
             _registry.Pack();
         }
@@ -194,8 +207,7 @@ public class FileRoom
     {
         foreach (NasFile _found in nas.List(folder))
         {
-            //Notes that Finder and Windows leave for themselves
-            if (_found.Name.StartsWith("._") || _found.Name is ".DS_Store" or "Thumbs.db" or "desktop.ini" || _found.Name.StartsWith(".owncompany-")) continue;
+            if (_isJunk(_found.Name)) continue;
             if (_found.IsFolder)
             {
                 _pickUp(nas, _found.Path, now);
@@ -223,9 +235,16 @@ public class FileRoom
         }
     }
 
-    private void _stuck(NasFile file, string problem) => _chat.Send($"stuck:{file.Path}:{file.Changed:O}", string.Format(Texts.FileStuck, file.Name, problem));
+    /// <summary>Notes that Finder and Windows leave for themselves, and our own trial folders.</summary>
+    private static bool _isJunk(string name)
+        => name is ".DS_Store" or "Thumbs.db" or "desktop.ini" || name.StartsWith("._") || name.StartsWith(".owncompany-");
 
-    /// <summary>The temp file is moved to its place, or stays if we have the same one.</summary>
+    private void _stuck(NasFile file, string problem)
+        => _chat.Send($"stuck:{file.Path}:{file.Changed:O}", string.Format(Texts.FileStuck, file.Name, problem));
+
+    /// <summary>
+    /// The temp file is moved to its place, or stays if we have the same one. If our own copy of that got lost, this one takes its place.
+    /// </summary>
     private TakenFile _register(string temp, string name, string partner)
     {
         string _hash = DailyFolder.HashOf(temp);
@@ -243,7 +262,6 @@ public class FileRoom
             if (_isNew) _audit.Write(partner == NasLink.Sendbox ? NasLink.Sendbox : Staff.Owner, "registered", null, _entry.No);
             else
             {
-                //Our own copy got lost, this one takes its place
                 if (_entry.ArchivePath == null && !File.Exists(_entry.Path)) _registry.SetFile(_entry.Id, _place(_entry.No), _hash);
                 if (partner == NasLink.Sendbox) _chat.Send($"again:{_entry.No}:{DateTime.UtcNow:yyyyMMddHHmm}", string.Format(Texts.SameFile, name, _entry.No));
             }

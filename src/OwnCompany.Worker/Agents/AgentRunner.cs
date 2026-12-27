@@ -49,7 +49,8 @@ public class AgentRunner
         what is already written down, and give one version, not several.
         """;
 
-    public AgentRunner(ClaudeCode claude, ToolServer tools, WorkerOptions options, TokenMeter meter, PlanQuota quota, OwnerTime time, StaffFiles staff, MemoryStore memory)
+    public AgentRunner(ClaudeCode claude, ToolServer tools, WorkerOptions options, TokenMeter meter, PlanQuota quota, OwnerTime time,
+        StaffFiles staff, MemoryStore memory)
     {
         _claude = claude;
         _tools = tools;
@@ -62,7 +63,8 @@ public class AgentRunner
     }
 
     /// <summary>Runs one task to the end. Nothing is kept between runs, the history goes in as text.</summary>
-    public async Task<string> Run(string agent, long workItemId, List<ChatLine> history, string request, AgentTool[] tools, bool isCareful, CancellationToken token, RunExtras? extras = null)
+    public async Task<string> Run(string agent, long workItemId, List<ChatLine> history, string request, AgentTool[] tools,
+        bool isCareful, CancellationToken token, RunExtras? extras = null)
     {
         if (_meter.IsUsedUp) throw new WorkPausedException($"budget:{_meter.Today}", Texts.BudgetUsedUp);
         if (DateTime.UtcNow < _limitedUntil) throw _limited();
@@ -107,7 +109,7 @@ public class AgentRunner
                     _error = _event["error"]?.ToString() ?? _error;
                     break;
                 case "user":
-                    if (extras.OnToolResult != null) foreach (string _found in _toolResults(_event["message"]?["content"])) extras.OnToolResult(_found);
+                    if (extras.OnToolResult != null) _toolResults(_event["message"]?["content"]).ForEach(extras.OnToolResult);
                     break;
                 case "rate_limit_event":
                     _checkLimit(_event["rate_limit_info"]!, process);
@@ -144,8 +146,18 @@ public class AgentRunner
         return _text != "" ? _text : throw new AgentFailedException("empty answer");
     }
 
-    private static IEnumerable<string> _toolResults(JsonNode? content)
-        => (content as JsonArray)?.Where(b => b?["type"]?.ToString() == "tool_result").Select(b => b!["content"] is JsonArray _parts ? string.Concat(_parts.Select(p => p?["text"]?.ToString())) : b["content"]?.ToString() ?? "") ?? new string[0];
+    private static List<string> _toolResults(JsonNode? content)
+    {
+        List<string> _all = new List<string>();
+        if (content is not JsonArray _blocks) return _all;
+        foreach (JsonNode? _block in _blocks)
+        {
+            if (_block?["type"]?.ToString() != "tool_result") continue;
+            if (_block["content"] is JsonArray _parts) _all.Add(string.Concat(_parts.Select(p => p?["text"]?.ToString())));
+            else _all.Add(_block["content"]?.ToString() ?? "");
+        }
+        return _all;
+    }
 
     /// <summary>Past the plan's limit Claude can go on for extra money if the account allows it. We don't, the run is stopped there.</summary>
     private void _checkLimit(JsonNode info, Process process)
@@ -166,9 +178,16 @@ public class AgentRunner
     {
         List<string> _args = new List<string>
         {
-            "-p", "--output-format", "stream-json", "--verbose", "--model", _staff.ModelOf(agent), "--effort", _staff.EffortOf(agent, isCareful),
-            "--max-turns", (extras.MaxSteps ?? _options.MaxSteps).ToString(), "--system-prompt", _staff.PromptOf(agent, _memory.RulesFor(agent)) + _sparing, "--tools", extras.BuiltIn, "--setting-sources", "",
-            "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--permission-mode", "dontAsk",
+            "-p", "--verbose",
+            "--output-format", "stream-json",
+            "--model", _staff.ModelOf(agent),
+            "--effort", _staff.EffortOf(agent, isCareful),
+            "--max-turns", (extras.MaxSteps ?? _options.MaxSteps).ToString(),
+            "--system-prompt", _staff.PromptOf(agent, _memory.RulesFor(agent)) + _sparing,
+            "--tools", extras.BuiltIn,
+            "--setting-sources", "",
+            "--permission-mode", "dontAsk",
+            "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
         };
         if (tools.Length == 0) return _args.ToArray();
 
@@ -187,8 +206,10 @@ public class AgentRunner
                 }
             }
         }));
+        List<string> _allowed = tools.Select(t => $"mcp__{ToolServer.Name}__{t.Name}").ToList();
+        if (extras.BuiltIn != "") _allowed.Add(extras.BuiltIn);
         _args.Add("--allowedTools");
-        _args.Add(string.Join(",", tools.Select(t => $"mcp__{ToolServer.Name}__{t.Name}").Concat(extras.BuiltIn == "" ? new string[0] : new[] { extras.BuiltIn })));
+        _args.Add(string.Join(",", _allowed));
         return _args.ToArray();
     }
 
@@ -207,7 +228,7 @@ public class AgentRunner
     {
         if (history.Count == 0) return request;
         StringBuilder _text = new StringBuilder("Your conversation with the owner so far, oldest first:\n");
-        foreach (ChatLine _line in history) _text.AppendLine($"{(_line.FromOwner ? "Owner" : "You")}: {(_line.Text.Length > _longestLine ? _line.Text[.._longestLine] + "..." : _line.Text)}");
+        foreach (ChatLine _line in history) _text.AppendLine((_line.FromOwner ? "Owner: " : "You: ") + _line.Text.Cut(_longestLine));
         return _text.AppendLine("\nThe request to deal with now:").Append(request).ToString();
     }
 

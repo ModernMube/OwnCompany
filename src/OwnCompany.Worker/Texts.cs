@@ -181,7 +181,11 @@ public static class Texts
     public const string NoSubject = "(nincs tárgy)";
 
     public static string Money(decimal? amount, string currency)
-        => amount == null ? NoAmount : amount.Value.ToString(amount == decimal.Truncate(amount.Value) ? "N0" : "N2", _hungarian) + " " + (currency == "HUF" ? "Ft" : currency);
+    {
+        if (amount == null) return NoAmount;
+        string _format = amount == decimal.Truncate(amount.Value) ? "N0" : "N2";
+        return amount.Value.ToString(_format, _hungarian) + " " + (currency == "HUF" ? "Ft" : currency);
+    }
 
     public static string LevelName(MemoryLevel level) => level switch
     {

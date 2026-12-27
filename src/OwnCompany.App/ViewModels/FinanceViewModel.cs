@@ -15,12 +15,19 @@ public class BillCard
     public string Partner => Bill.Partner;
     public string Amount => (Bill.Direction == BillDirection.Receivable ? "+" : "") + Words.Money(Bill.Amount, Bill.Currency);
     public bool IsLate => Bill.State == BillState.Open && Bill.Due < DateOnly.FromDateTime(DateTime.Today);
-    public string Line => Bill.State switch
+    public string Line => Bill.Number == "" ? State : $"{State} · {Bill.Number}";
+
+    /// <summary>Paid when, or till when it can wait.</summary>
+    public string State
     {
-        BillState.Paid => $"Kifizetve: {Words.Day(Bill.PaidAt)}",
-        BillState.Cancelled => "Törölve",
-        _ => Bill.Due == null ? "Nincs határideje" : (IsLate ? "Lejárt: " : "Határidő: ") + Words.Day(Bill.Due)
-    } + (Bill.Number == "" ? "" : $" · {Bill.Number}");
+        get
+        {
+            if (Bill.State == BillState.Paid) return "Kifizetve: " + Words.Day(Bill.PaidAt);
+            if (Bill.State == BillState.Cancelled) return "Törölve";
+            if (Bill.Due == null) return "Nincs határideje";
+            return (IsLate ? "Lejárt: " : "Határidő: ") + Words.Day(Bill.Due);
+        }
+    }
 }
 
 /// <summary>What has to be paid and what should come in. The owner can correct everything here, and says when something's been paid.</summary>
@@ -41,7 +48,8 @@ public partial class FinanceViewModel : ObservableObject
 
     /// <summary>The one on the right. Null while a new one is being written, or when nothing is open.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOpen), nameof(IsEmpty), nameof(Title), nameof(Facts), nameof(CanPay), nameof(CanReopen), nameof(HasDocument))]
+    [NotifyPropertyChangedFor(nameof(IsOpen), nameof(IsEmpty), nameof(Title), nameof(Facts))]
+    [NotifyPropertyChangedFor(nameof(CanPay), nameof(CanReopen), nameof(HasDocument))]
     private Bill? _opened;
 
     [ObservableProperty]
@@ -80,15 +88,35 @@ public partial class FinanceViewModel : ObservableObject
     public bool CanReopen => Opened != null && !CanPay;
     public bool HasDocument => Opened?.RegistryNo != null;
     public string Title => IsNew ? "Új tétel" : Opened?.Partner ?? "";
-    public string Facts => Opened == null ? "" : $"#{Opened.Id} · {new BillCard(Opened).Line.Split(" · ")[0]}\n" + (Opened.RegistryNo == null ? "Nem tartozik hozzá iktatott dokumentum" : $"Ebből a dokumentumból: {Opened.RegistryNo}");
+    public string Facts
+    {
+        get
+        {
+            if (Opened == null) return "";
+            string _from = Opened.RegistryNo == null ? "Nem tartozik hozzá iktatott dokumentum" : "Ebből a dokumentumból: " + Opened.RegistryNo;
+            return $"#{Opened.Id} · {new BillCard(Opened).State}\n{_from}";
+        }
+    }
 
     public List<Choice<string>> Shelves { get; } = new List<Choice<string>>
     {
-        new Choice<string>("Fizetendő", "pay"), new Choice<string>("Várt bevétel", "come"), new Choice<string>("Kifizetett", "paid"), new Choice<string>("Törölt", "gone")
+        new Choice<string>("Fizetendő", "pay"),
+        new Choice<string>("Várt bevétel", "come"),
+        new Choice<string>("Kifizetett", "paid"),
+        new Choice<string>("Törölt", "gone")
     };
-    public List<Choice<BillDirection>> Directions { get; } = new List<Choice<BillDirection>> { new Choice<BillDirection>("Nekem kell fizetni", BillDirection.Payable), new Choice<BillDirection>("Nekem fizetnek", BillDirection.Receivable) };
-    public List<Choice<BillKind>> Kinds { get; } = new List<Choice<BillKind>> { new Choice<BillKind>("Számla", BillKind.Invoice), new Choice<BillKind>("Adó, járulék", BillKind.Tax) };
+    public List<Choice<BillDirection>> Directions { get; } = new List<Choice<BillDirection>>
+    {
+        new Choice<BillDirection>("Nekem kell fizetni", BillDirection.Payable),
+        new Choice<BillDirection>("Nekem fizetnek", BillDirection.Receivable)
+    };
+    public List<Choice<BillKind>> Kinds { get; } = new List<Choice<BillKind>>
+    {
+        new Choice<BillKind>("Számla", BillKind.Invoice),
+        new Choice<BillKind>("Adó, járulék", BillKind.Tax)
+    };
 
+    /// <summary>What's being typed stays, unless that bill is different by now.</summary>
     public async Task Update()
     {
         List<Bill> _fresh = await _client.Bills();
@@ -96,7 +124,6 @@ public partial class FinanceViewModel : ObservableObject
         _isLoaded = true;
         _all = _fresh;
         _fill();
-        //What's being typed stays, unless that one is different by now
         Bill? _now = _all.FirstOrDefault(b => b.Id == Opened?.Id);
         if (Opened != null && _now != Opened) _open(_now);
     }
@@ -104,20 +131,43 @@ public partial class FinanceViewModel : ObservableObject
     private void _fill()
     {
         long? _id = Opened?.Id;
-        List<BillCard> _cards = _all.Where(b => Shelf.Value switch
-        {
-            "pay" => b.State == BillState.Open && b.Direction == BillDirection.Payable,
-            "come" => b.State == BillState.Open && b.Direction == BillDirection.Receivable,
-            "paid" => b.State == BillState.Paid,
-            _ => b.State == BillState.Cancelled
-        }).Where(b => CultureInfo.InvariantCulture.CompareInfo.IndexOf($"{b.Partner} {b.Number} {b.Note}", Search.Trim(), CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0).Select(b => new BillCard(b)).ToList();
+        List<BillCard> _cards = _all.Where(b => _isOnShelf(b) && _isFound(b)).Select(b => new BillCard(b)).ToList();
         _isRefilling = true;
         Bills = _cards;
         Selected = Bills.FirstOrDefault(c => c.Bill.Id == _id);
         _isRefilling = false;
         int _late = _cards.Count(c => c.IsLate);
-        Statement = _cards.Count == 0 ? "Itt nincs semmi." : $"{_cards.Count} tétel" + (_late == 0 ? "." : $", ebből {_late} lejárt.");
-        Totals = string.Join("\n", _cards.GroupBy(c => (c.Bill.Direction, c.Bill.Currency)).OrderBy(g => g.Key).Select(g => (Shelf.Value == "paid" ? g.Key.Direction == BillDirection.Payable ? "Kiadás: " : "Bevétel: " : "Összesen: ") + Words.Money(g.Sum(c => c.Bill.Amount ?? 0), g.Key.Currency)));
+        if (_cards.Count == 0) Statement = "Itt nincs semmi.";
+        else Statement = _late == 0 ? $"{_cards.Count} tétel." : $"{_cards.Count} tétel, ebből {_late} lejárt.";
+        Totals = _sums(_cards);
+    }
+
+    private bool _isOnShelf(Bill bill) => Shelf.Value switch
+    {
+        "pay" => bill.State == BillState.Open && bill.Direction == BillDirection.Payable,
+        "come" => bill.State == BillState.Open && bill.Direction == BillDirection.Receivable,
+        "paid" => bill.State == BillState.Paid,
+        _ => bill.State == BillState.Cancelled
+    };
+
+    private bool _isFound(Bill bill)
+    {
+        string _where = $"{bill.Partner} {bill.Number} {bill.Note}";
+        return CultureInfo.InvariantCulture.CompareInfo.IndexOf(_where, Search.Trim(), CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+    }
+
+    /// <summary>One line per currency. Only the paid ones have both directions mixed.</summary>
+    private string _sums(List<BillCard> cards)
+    {
+        List<string> _lines = new List<string>();
+        foreach (IGrouping<(BillDirection, string), BillCard> _group in cards.GroupBy(c => (c.Bill.Direction, c.Bill.Currency)).OrderBy(g => g.Key))
+        {
+            (BillDirection _way, string _money) = _group.Key;
+            string _name = "Összesen: ";
+            if (Shelf.Value == "paid") _name = _way == BillDirection.Payable ? "Kiadás: " : "Bevétel: ";
+            _lines.Add(_name + Words.Money(_group.Sum(c => c.Bill.Amount ?? 0), _money));
+        }
+        return string.Join("\n", _lines);
     }
 
     private void _open(Bill? bill)
@@ -153,7 +203,8 @@ public partial class FinanceViewModel : ObservableObject
         string _typed = string.Concat(Amount.Where(c => !char.IsWhiteSpace(c))).Replace(',', '.');
         if (_typed != "")
         {
-            if (!decimal.TryParse(_typed, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal _value)) return "Az összeget számjegyekkel írd, például 18420 vagy 12,50.";
+            if (!decimal.TryParse(_typed, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal _value))
+                return "Az összeget számjegyekkel írd, például 18420 vagy 12,50.";
             _sum = _value;
         }
         BillEdit _edit = new BillEdit(Direction.Value, Kind.Value, Partner.Trim(), Number.Trim(), _sum, Currency.Trim(), _day(Issued), _day(Due), Note.Trim());

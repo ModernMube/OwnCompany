@@ -15,16 +15,17 @@ public static class CompanyApi
     public static void Map(WebApplication app)
     {
         app.MapGet("/work", (bool finished, WorkStore work) => finished ? work.Open().Concat(work.Finished(300)).ToList() : work.Open());
-        app.MapGet("/work/{id}", (long id, WorkStore work, Registry registry, LetterDesk letters, CodeRoom code) => work.Get(id) is { } _item
-            ? Results.Ok(new WorkDetails(_item, work.Notes(id), work.Subtasks(id), _item.RegistryNo == null ? null : registry.Read(_item.RegistryNo),
-                _item.OfficeKind == OfficeItemKind.ApprovalRequest ? letters.Get(id) : null, _item.Status == WorkStatus.InOffice ? code.Show(id) : null))
-            : Results.NotFound());
+        app.MapGet("/work/{id}", _details);
         app.MapGet("/staff", _staff);
         app.MapGet("/version", () => CompanyPaths.ApiVersion);
-        app.MapGet("/staff/{id}", (string id, StaffFiles staff, TokenMeter meter, WorkStore work) => StaffList.All.FirstOrDefault(m => m.Id == id) is { } _who
-            ? Results.Ok(staff.Profile(_who) with { TokensThisWeek = meter.SpentThisWeek(id), Finished = work.FinishedBy(id) })
-            : Results.NotFound());
-        app.MapGet("/staff/{id}/face", (string id, StaffFiles staff) => staff.FaceOf(id) is { } _face ? Results.Bytes(_face, "image/png") : Results.NotFound());
+        app.MapGet("/staff/{id}", (string id, StaffFiles staff, TokenMeter meter, WorkStore work) =>
+        {
+            StaffMember? _who = StaffList.All.FirstOrDefault(m => m.Id == id);
+            if (_who == null) return Results.NotFound();
+            return Results.Ok(staff.Profile(_who) with { TokensThisWeek = meter.SpentThisWeek(id), Finished = work.FinishedBy(id) });
+        });
+        app.MapGet("/staff/{id}/face", (string id, StaffFiles staff)
+            => staff.FaceOf(id) is { } _face ? Results.Bytes(_face, "image/png") : Results.NotFound());
         app.MapPut("/staff/{id}", (string id, StaffEdit edit, StaffFiles staff, AuditLog audit) =>
         {
             if (StaffList.All.All(m => m.Id != id)) return Results.NotFound();
@@ -36,18 +37,10 @@ public static class CompanyApi
 
         app.MapPost("/work", (OwnerRequest request, WorkStore work, AuditLog audit) =>
         {
-            WorkItem _item = work.Add(new NewWork(request.Title, request.Details, "office", request.Key) { Assignee = Staff.Adam, IsUrgent = request.IsUrgent });
-            audit.Write(Staff.Owner, "requested", _item.Id, request.Title);
+            NewWork _asked = new NewWork(request.Title, request.Details, "office", request.Key) { Assignee = Staff.Adam, IsUrgent = request.IsUrgent };
+            audit.Write(Staff.Owner, "requested", work.Add(_asked).Id, request.Title);
         });
-        app.MapPost("/work/{id}/accept", (long id, Registry registry, FileRoom room, StyleBook styles, CodeRoom code, WorkStore work, AuditLog audit) =>
-        {
-            if (styles.Accept(id)) return _done(true, audit, "guide_accepted", id, "");
-            //Code that wasn't taken over isn't a document of ours
-            if (code.Show(id) != null) return _done(work.Close(id), audit, "code_left", id, "");
-            bool _isDone = registry.Accept(id);
-            if (_isDone) room.WriteOutgoing();
-            return _done(_isDone, audit, "accepted", id, "");
-        });
+        app.MapPost("/work/{id}/accept", _accept);
         app.MapPost("/work/{id}/code", (long id, CodeRoom code, WorkStore work, AuditLog audit) =>
         {
             if (work.Get(id)?.Status != WorkStatus.InOffice) return Results.BadRequest(Texts.CodeGone);
@@ -63,7 +56,8 @@ public static class CompanyApi
                 return Results.BadRequest(ex.Message);
             }
         });
-        app.MapPost("/work/{id}/copy", (long id, bool keep, FileRoom room, AuditLog audit) => _done(room.SettleCopy(id, keep), audit, keep ? "copy_registered" : "copy_deleted", id, ""));
+        app.MapPost("/work/{id}/copy", (long id, bool keep, FileRoom room, AuditLog audit)
+            => _done(room.SettleCopy(id, keep), audit, keep ? "copy_registered" : "copy_deleted", id, ""));
         app.MapPost("/work/{id}/answer", (long id, OwnerAnswer answer, WorkStore work, AuditLog audit)
             => _done(work.Answer(id, answer.Text), audit, "answered", id, answer.Text));
         app.MapPost("/work/{id}/cancel", (long id, WorkStore work, AuditLog audit) => _done(work.Cancel(id), audit, "cancelled", id, ""));
@@ -72,6 +66,25 @@ public static class CompanyApi
         _mapRegistry(app);
         _mapMemory(app);
         _mapBills(app);
+    }
+
+    private static IResult _details(long id, WorkStore work, Registry registry, LetterDesk letters, CodeRoom code)
+    {
+        if (work.Get(id) is not { } _item) return Results.NotFound();
+        Document? _document = _item.RegistryNo == null ? null : registry.Read(_item.RegistryNo);
+        OutgoingLetter? _letter = _item.OfficeKind == OfficeItemKind.ApprovalRequest ? letters.Get(id) : null;
+        CodeWork? _code = _item.Status == WorkStatus.InOffice ? code.Show(id) : null;
+        return Results.Ok(new WorkDetails(_item, work.Notes(id), work.Subtasks(id), _document, _letter, _code));
+    }
+
+    /// <summary>A guide goes into the memory, a result into the registry. Code that wasn't taken over isn't a document of ours.</summary>
+    private static IResult _accept(long id, Registry registry, FileRoom room, StyleBook styles, CodeRoom code, WorkStore work, AuditLog audit)
+    {
+        if (styles.Accept(id)) return _done(true, audit, "guide_accepted", id, "");
+        if (code.Show(id) != null) return _done(work.Close(id), audit, "code_left", id, "");
+        bool _isDone = registry.Accept(id);
+        if (_isDone) room.WriteOutgoing();
+        return _done(_isDone, audit, "accepted", id, "");
     }
 
     private static void _mapBills(WebApplication app)
@@ -87,7 +100,8 @@ public static class CompanyApi
         {
             if (bills.Change(id, edit)) audit.Write(Staff.Owner, "bill_changed", null, "#" + id);
         }));
-        app.MapPost("/bills/{id}/state", (long id, BillMove move, BillBook bills, AuditLog audit) => _done(bills.Move(id, move.State, move.PaidAt), audit, "bill_" + move.State.ToString().ToLower(), null, "#" + id));
+        app.MapPost("/bills/{id}/state", (long id, BillMove move, BillBook bills, AuditLog audit)
+            => _done(bills.Move(id, move.State, move.PaidAt), audit, "bill_" + move.State.ToString().ToLower(), null, "#" + id));
     }
 
     private static IResult _write(Action step)
@@ -106,14 +120,21 @@ public static class CompanyApi
     private static void _mapMemory(WebApplication app)
     {
         app.MapGet("/memory", (MemoryStore memory) => memory.All(true));
-        app.MapPost("/memory", (MemoryEdit edit, MemoryStore memory, AuditLog audit) => _remember(() => memory.Add(edit, Staff.Owner, true).Id, audit, "memory_added"));
-        app.MapPut("/memory/{id}", (long id, MemoryEdit edit, MemoryStore memory, AuditLog audit) => _remember(() => memory.Change(id, edit, Staff.Owner, true).Id, audit, "memory_changed"));
-        app.MapPost("/memory/{id}/keep", (long id, MemoryStore memory, AuditLog audit) => _remember(() => memory.Keep(id).Id, audit, "memory_kept"));
-        app.MapPost("/memory/{id}/forget", (long id, MemoryStore memory, AuditLog audit) => _remember(() => { memory.Forget(id, true); return id; }, audit, "memory_forgotten"));
-        app.MapPost("/memory/{id}/restore", (long id, MemoryStore memory, AuditLog audit) => _remember(() => { memory.Restore(id); return id; }, audit, "memory_restored"));
-        app.MapPost("/style/mail", (StyleBook styles) => styles.StartFromMail() is { } _problem ? Results.BadRequest(_problem) : Results.Ok());
-        app.MapPost("/style/code", (CodeFolder folder, StyleBook styles) => styles.StartFromCode(folder.Path) is { } _problem ? Results.BadRequest(_problem) : Results.Ok());
+        app.MapPost("/memory", (MemoryEdit edit, MemoryStore memory, AuditLog audit)
+            => _remember(() => memory.Add(edit, Staff.Owner, true).Id, audit, "memory_added"));
+        app.MapPut("/memory/{id}", (long id, MemoryEdit edit, MemoryStore memory, AuditLog audit)
+            => _remember(() => memory.Change(id, edit, Staff.Owner, true).Id, audit, "memory_changed"));
+        app.MapPost("/memory/{id}/keep", (long id, MemoryStore memory, AuditLog audit)
+            => _remember(() => memory.Keep(id).Id, audit, "memory_kept"));
+        app.MapPost("/memory/{id}/forget", (long id, MemoryStore memory, AuditLog audit)
+            => _remember(() => { memory.Forget(id, true); return id; }, audit, "memory_forgotten"));
+        app.MapPost("/memory/{id}/restore", (long id, MemoryStore memory, AuditLog audit)
+            => _remember(() => { memory.Restore(id); return id; }, audit, "memory_restored"));
+        app.MapPost("/style/mail", (StyleBook styles) => _okUnless(styles.StartFromMail()));
+        app.MapPost("/style/code", (CodeFolder folder, StyleBook styles) => _okUnless(styles.StartFromCode(folder.Path)));
     }
+
+    private static IResult _okUnless(string? problem) => problem == null ? Results.Ok() : Results.BadRequest(problem);
 
     /// <summary>Only the number goes into the audit log. That can never be deleted, but what's remembered can.</summary>
     private static IResult _remember(Func<long> step, AuditLog audit, string action)
@@ -148,13 +169,15 @@ public static class CompanyApi
     {
         app.MapGet("/registry", (string? search, LetterKind? kind, DocumentType? type, DocumentStatus? status, DocumentDirection? direction, Registry registry)
             => registry.Find(search ?? "", new RegistryFilter(kind, type, status, direction), 200));
-        app.MapGet("/registry/{id}", (long id, Registry registry) => registry.Read(id) is { } _document ? Results.Ok(_document) : Results.NotFound());
+        app.MapGet("/registry/{id}", (long id, Registry registry)
+            => registry.Read(id) is { } _document ? Results.Ok(_document) : Results.NotFound());
         app.MapPost("/registry/files", async (HttpContext context, string name, FileRoom room) =>
         {
             context.Features.Get<IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = null;
             return await room.TakeIn(context.Request.Body, name, context.RequestAborted);
         });
-        app.MapPost("/registry/{id}/fetch", async (long id, Registry registry, FileRoom room) => registry.Read(id) is { } _document ? Results.Ok(await room.Fetch(_document.Entry)) : Results.NotFound());
+        app.MapPost("/registry/{id}/fetch", async (long id, Registry registry, FileRoom room)
+            => registry.Read(id) is { } _document ? Results.Ok(await room.Fetch(_document.Entry)) : Results.NotFound());
         app.MapPost("/registry/{id}/task", (long id, DocumentTask task, Registry registry, AuditLog audit) =>
         {
             if (registry.Read(id) is not { } _document) return Results.NotFound();
@@ -162,8 +185,10 @@ public static class CompanyApi
             audit.Write(Staff.Owner, "requested", _item.Id, $"{_document.Entry.No}: {task.Text}");
             return Results.Ok();
         });
-        app.MapPost("/registry/{id}/close", (long id, Registry registry, AuditLog audit) => _done(registry.Close(id), audit, "document_closed", null, registry.Read(id)?.Entry.No ?? ""));
-        app.MapPost("/registry/{id}/reopen", (long id, Registry registry, AuditLog audit) => _done(registry.Reopen(id), audit, "document_reopened", null, registry.Read(id)?.Entry.No ?? ""));
+        app.MapPost("/registry/{id}/close", (long id, Registry registry, AuditLog audit)
+            => _done(registry.Close(id), audit, "document_closed", null, registry.Read(id)?.Entry.No ?? ""));
+        app.MapPost("/registry/{id}/reopen", (long id, Registry registry, AuditLog audit)
+            => _done(registry.Reopen(id), audit, "document_reopened", null, registry.Read(id)?.Entry.No ?? ""));
         app.MapPut("/registry/{id}/kind", (long id, LetterKindEdit edit, Registry registry, AuditLog audit) =>
         {
             if (!registry.Correct(id, edit.Kind)) return Results.NotFound();
@@ -188,7 +213,8 @@ public static class CompanyApi
             List<WorkItem> _own = _open.Where(w => w.Assignee == m.Id).ToList();
             WorkItem? _current = _own.FirstOrDefault(w => w.Status == WorkStatus.InProgress);
             int _queued = _own.Count(w => w.Status is WorkStatus.New or WorkStatus.Assigned);
-            return new StaffStatus(m.Id, staff.NameOf(m.Id), m.Role, m.IsActive, _current?.Id, _current?.Title, _queued, meter.SpentToday(m.Id), staff.FaceVersionOf(m.Id));
+            return new StaffStatus(m.Id, staff.NameOf(m.Id), m.Role, m.IsActive,
+                _current?.Id, _current?.Title, _queued, meter.SpentToday(m.Id), staff.FaceVersionOf(m.Id));
         }).ToList();
     }
 }

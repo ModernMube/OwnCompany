@@ -121,6 +121,7 @@ public partial class MainViewModel : ObservableObject
         _ = Refresh();
     }
 
+    /// <summary>If the app was updated under a running worker, that one is stopped here, and the next round starts the new one.</summary>
     public async Task Refresh()
     {
         if (IsBusy || _isStopping) return;
@@ -134,12 +135,13 @@ public partial class MainViewModel : ObservableObject
             MandateLine = _setup.Mandate == null ? "" : Words.Mandate(_setup.Mandate);
             if (await _client.IsWorkerOld())
             {
-                //The app was updated under a running worker. It stops here, and the next round starts the new one
                 await _client.StopWorker();
                 return;
             }
             Quota = await _client.Quota();
-            QuotaWarning = Quota.TightUntil == null ? "" : $"Fogytán a Claude-kereted. {Words.Name(Staff.Adam)} most csak a sürgős feladatokat indítja el, a többit ekkorra tette: {Words.When(Quota.TightUntil.Value)}.";
+            QuotaWarning = "";
+            if (Quota.TightUntil is { } _refill)
+                QuotaWarning = $"Fogytán a Claude-kereted. {Words.Name(Staff.Adam)} most csak a sürgős feladatokat indítja el, a többit ekkorra tette: {Words.When(_refill)}.";
             List<WorkItem> _work = await _client.Work(Workspace.WithFinished);
             List<StaffStatus> _staff = await _client.Staff();
             bool _isNew = await _meet(_staff);
@@ -194,7 +196,8 @@ public partial class MainViewModel : ObservableObject
     private static string _warningOf(SetupStatus setup)
     {
         if (setup.Claude.State != ClaudeState.Ready) return "Claude nincs bejelentkezve, ezért a munkatársaid most nem tudnak dolgozni.";
-        if (setup.Claude.SignInEnds is { } _ends && _ends < DateTime.UtcNow.AddDays(2)) return $"A Claude-bejelentkezésed lejár: {Words.When(_ends)}. Jelentkezz be újra előtte.";
+        if (setup.Claude.SignInEnds is { } _ends && _ends < DateTime.UtcNow.AddDays(2))
+            return $"A Claude-bejelentkezésed lejár: {Words.When(_ends)}. Jelentkezz be újra előtte.";
         return setup.Telegram.Error ?? setup.Mail?.Error ?? "";
     }
 

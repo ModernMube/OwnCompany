@@ -16,6 +16,7 @@ public class ToolServer
     private readonly AuditLog _audit;
     private readonly ConcurrentDictionary<string, OpenRun> _runs = new ConcurrentDictionary<string, OpenRun>();
 
+    /// <summary>A run that's going on right now, its id is what Claude Code knows of it.</summary>
     private record OpenRun(string Agent, long WorkItemId, AgentTool[] Tools);
 
     public ToolServer(AuditLog audit) { _audit = audit; }

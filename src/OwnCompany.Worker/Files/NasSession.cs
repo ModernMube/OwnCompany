@@ -25,6 +25,7 @@ public record NasFile(string Path, bool IsFolder, long Size, DateTime Changed)
 public class NasSession : IDisposable
 {
     private const CreateOptions _fileOptions = CreateOptions.FILE_NON_DIRECTORY_FILE | CreateOptions.FILE_SYNCHRONOUS_IO_ALERT;
+    private const ShareAccess _anybody = ShareAccess.Read | ShareAccess.Write | ShareAccess.Delete;
     private readonly PortClient _client = new PortClient();
     private ISMBFileStore? _share;
 
@@ -34,9 +35,12 @@ public class NasSession : IDisposable
         {
             if (!_client.Open(address, port)) throw new NasException(Texts.NasSilent);
             NTStatus _login = _client.Login("", user, password);
-            if (_login != NTStatus.STATUS_SUCCESS) throw new NasException(_login is NTStatus.STATUS_LOGON_FAILURE or NTStatus.STATUS_ACCESS_DENIED or NTStatus.STATUS_WRONG_PASSWORD ? Texts.NasBadLogin : string.Format(Texts.NasProblem, _login));
+            if (_login is NTStatus.STATUS_LOGON_FAILURE or NTStatus.STATUS_ACCESS_DENIED or NTStatus.STATUS_WRONG_PASSWORD) throw new NasException(Texts.NasBadLogin);
+            if (_login != NTStatus.STATUS_SUCCESS) throw new NasException(string.Format(Texts.NasProblem, _login));
+
             _share = _client.TreeConnect(share, out NTStatus _found);
-            if (_found != NTStatus.STATUS_SUCCESS) throw new NasException(_found is NTStatus.STATUS_BAD_NETWORK_NAME or NTStatus.STATUS_OBJECT_PATH_NOT_FOUND ? string.Format(Texts.NasNoShare, share) : string.Format(Texts.NasProblem, _found));
+            if (_found is NTStatus.STATUS_BAD_NETWORK_NAME or NTStatus.STATUS_OBJECT_PATH_NOT_FOUND) throw new NasException(string.Format(Texts.NasNoShare, share));
+            if (_found != NTStatus.STATUS_SUCCESS) throw new NasException(string.Format(Texts.NasProblem, _found));
         }
         catch
         {
@@ -54,19 +58,26 @@ public class NasSession : IDisposable
         foreach (string _name in path.Split('/'))
         {
             _part = _part == "" ? _name : _part + "/" + _name;
-            _close(_open(_part, AccessMask.GENERIC_READ, ShareAccess.Read | ShareAccess.Write | ShareAccess.Delete, CreateDisposition.FILE_OPEN_IF, CreateOptions.FILE_DIRECTORY_FILE));
+            _close(_open(_part, AccessMask.GENERIC_READ, _anybody, CreateDisposition.FILE_OPEN_IF, CreateOptions.FILE_DIRECTORY_FILE));
         }
     }
 
     public List<NasFile> List(string folder)
     {
-        object _handle = _open(folder, AccessMask.GENERIC_READ, ShareAccess.Read | ShareAccess.Write | ShareAccess.Delete, CreateDisposition.FILE_OPEN, CreateOptions.FILE_DIRECTORY_FILE);
+        List<NasFile> _files = new List<NasFile>();
+        object _handle = _open(folder, AccessMask.GENERIC_READ, _anybody, CreateDisposition.FILE_OPEN, CreateOptions.FILE_DIRECTORY_FILE);
         try
         {
-            NTStatus _status = _share!.QueryDirectory(out List<QueryDirectoryFileInformation> _found, _handle, "*", FileInformationClass.FileDirectoryInformation);
+            NTStatus _status = _share!.QueryDirectory(out List<QueryDirectoryFileInformation>? _found, _handle, "*", FileInformationClass.FileDirectoryInformation);
             if (_status is not (NTStatus.STATUS_SUCCESS or NTStatus.STATUS_NO_MORE_FILES or NTStatus.STATUS_NO_SUCH_FILE)) throw _problem(_status);
-            return (_found ?? new List<QueryDirectoryFileInformation>()).OfType<FileDirectoryInformation>().Where(f => f.FileName is not ("." or ".."))
-                .Select(f => new NasFile(folder + "/" + f.FileName, f.FileAttributes.HasFlag(FileAttributes.Directory), f.EndOfFile, f.LastWriteTime)).ToList();
+            if (_found == null) return _files;
+            foreach (FileDirectoryInformation _one in _found.OfType<FileDirectoryInformation>())
+            {
+                if (_one.FileName is "." or "..") continue;
+                bool _isFolder = _one.FileAttributes.HasFlag(FileAttributes.Directory);
+                _files.Add(new NasFile(folder + "/" + _one.FileName, _isFolder, _one.EndOfFile, _one.LastWriteTime));
+            }
+            return _files;
         }
         finally
         {
@@ -76,11 +87,11 @@ public class NasSession : IDisposable
 
     public bool Exists(string path)
     {
-        NTStatus _status = _share!.CreateFile(out object _handle, out FileStatus _, path.Replace('/', '\\'), AccessMask.GENERIC_READ | AccessMask.SYNCHRONIZE, FileAttributes.Normal,
-            ShareAccess.Read | ShareAccess.Write | ShareAccess.Delete, CreateDisposition.FILE_OPEN, _fileOptions, null);
-        if (_status == NTStatus.STATUS_SUCCESS) _close(_handle);
-        else if (_status is not (NTStatus.STATUS_OBJECT_NAME_NOT_FOUND or NTStatus.STATUS_OBJECT_PATH_NOT_FOUND or NTStatus.STATUS_NO_SUCH_FILE)) throw _problem(_status);
-        return _status == NTStatus.STATUS_SUCCESS;
+        NTStatus _status = _tryOpen(out object _handle, path, AccessMask.GENERIC_READ, _anybody, CreateDisposition.FILE_OPEN, _fileOptions);
+        if (_status is NTStatus.STATUS_OBJECT_NAME_NOT_FOUND or NTStatus.STATUS_OBJECT_PATH_NOT_FOUND or NTStatus.STATUS_NO_SUCH_FILE) return false;
+        if (_status != NTStatus.STATUS_SUCCESS) throw _problem(_status);
+        _close(_handle);
+        return true;
     }
 
     /// <summary>
@@ -89,8 +100,7 @@ public class NasSession : IDisposable
     /// </summary>
     public bool TakeAway(string path, string target, Action register)
     {
-        NTStatus _status = _share!.CreateFile(out object _handle, out FileStatus _, path.Replace('/', '\\'), AccessMask.GENERIC_READ | AccessMask.DELETE | AccessMask.SYNCHRONIZE, FileAttributes.Normal,
-            ShareAccess.Read, CreateDisposition.FILE_OPEN, _fileOptions, null);
+        NTStatus _status = _tryOpen(out object _handle, path, AccessMask.GENERIC_READ | AccessMask.DELETE, ShareAccess.Read, CreateDisposition.FILE_OPEN, _fileOptions);
         if (_status == NTStatus.STATUS_SHARING_VIOLATION) return false;
         if (_status != NTStatus.STATUS_SUCCESS) throw _problem(_status);
         try
@@ -98,7 +108,7 @@ public class NasSession : IDisposable
             _download(_handle, target);
             if (DailyFolder.HashOf(target) != _hash(_handle)) throw new NasException(Texts.NasBadCopy);
             register();
-            _status = _share.SetFileInformation(_handle, new FileDispositionInformation { DeletePending = true });
+            _status = _share!.SetFileInformation(_handle, new FileDispositionInformation { DeletePending = true });
             if (_status != NTStatus.STATUS_SUCCESS) throw _problem(_status);
             return true;
         }
@@ -131,7 +141,8 @@ public class NasSession : IDisposable
             _final = $"{_folder}/{Path.GetFileNameWithoutExtension(path)} ({i}){Path.GetExtension(path)}";
         }
 
-        object _handle = _open(path + ".part", AccessMask.GENERIC_READ | AccessMask.GENERIC_WRITE | AccessMask.DELETE, ShareAccess.None, CreateDisposition.FILE_OVERWRITE_IF, _fileOptions);
+        const AccessMask _all = AccessMask.GENERIC_READ | AccessMask.GENERIC_WRITE | AccessMask.DELETE;
+        object _handle = _open(path + ".part", _all, ShareAccess.None, CreateDisposition.FILE_OVERWRITE_IF, _fileOptions);
         try
         {
             using (FileStream _file = File.OpenRead(source))
@@ -166,7 +177,8 @@ public class NasSession : IDisposable
     /// <summary>A folder only goes if it's empty, the NAS sees to that.</summary>
     public void Delete(string path, bool isFolder)
     {
-        object _handle = _open(path, AccessMask.DELETE, ShareAccess.Read | ShareAccess.Write | ShareAccess.Delete, CreateDisposition.FILE_OPEN, isFolder ? CreateOptions.FILE_DIRECTORY_FILE : _fileOptions);
+        CreateOptions _options = isFolder ? CreateOptions.FILE_DIRECTORY_FILE : _fileOptions;
+        object _handle = _open(path, AccessMask.DELETE, _anybody, CreateDisposition.FILE_OPEN, _options);
         NTStatus _status = _share!.SetFileInformation(_handle, new FileDispositionInformation { DeletePending = true });
         _close(_handle);
         if (_status != NTStatus.STATUS_SUCCESS) throw _problem(_status);
@@ -209,15 +221,24 @@ public class NasSession : IDisposable
 
     private object _open(string path, AccessMask access, ShareAccess share, CreateDisposition disposition, CreateOptions options)
     {
-        NTStatus _status = _share!.CreateFile(out object _handle, out FileStatus _, path.Replace('/', '\\'), access | AccessMask.SYNCHRONIZE,
-            options.HasFlag(CreateOptions.FILE_DIRECTORY_FILE) ? FileAttributes.Directory : FileAttributes.Normal, share, disposition, options, null);
+        NTStatus _status = _tryOpen(out object _handle, path, access, share, disposition, options);
         return _status == NTStatus.STATUS_SUCCESS ? _handle : throw _problem(_status);
+    }
+
+    private NTStatus _tryOpen(out object handle, string path, AccessMask access, ShareAccess share, CreateDisposition disposition, CreateOptions options)
+    {
+        FileAttributes _kind = options.HasFlag(CreateOptions.FILE_DIRECTORY_FILE) ? FileAttributes.Directory : FileAttributes.Normal;
+        return _share!.CreateFile(out handle, out FileStatus _, path.Replace('/', '\\'), access | AccessMask.SYNCHRONIZE, _kind, share, disposition, options, null);
     }
 
     private void _close(object handle) => _share!.CloseFile(handle);
 
     private static NasException _problem(NTStatus status)
-        => new NasException(status == NTStatus.STATUS_ACCESS_DENIED ? Texts.NasNoRight : status == NTStatus.STATUS_DISK_FULL ? Texts.NasFull : string.Format(Texts.NasProblem, status));
+    {
+        if (status == NTStatus.STATUS_ACCESS_DENIED) return new NasException(Texts.NasNoRight);
+        if (status == NTStatus.STATUS_DISK_FULL) return new NasException(Texts.NasFull);
+        return new NasException(string.Format(Texts.NasProblem, status));
+    }
 
     /// <summary>Only there because the library keeps the port to itself, and the tests need another one.</summary>
     private class PortClient : SMB2Client

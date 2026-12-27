@@ -7,7 +7,10 @@ using Microsoft.AspNetCore.Http;
 
 namespace OwnCompany.Tests;
 
-/// <summary>Google's sign-in and a mailbox, as much of them as we use. Reading and sending is all it can do with mail, the rest would be a 404. Has a calendar too.</summary>
+/// <summary>
+/// Google's sign-in and a mailbox, as much of them as we use. Reading and sending is all it can do with mail, the rest would be a 404.
+/// Has a calendar too.
+/// </summary>
 public class FakeGmail : FakeServer
 {
     public const string RefreshToken = "1//refresh";
@@ -99,7 +102,8 @@ public class FakeGmail : FakeServer
             Events[name] = what;
             return Results.Json(what);
         });
-        app.MapDelete("/calendar/v3/calendars/{id}/events/{name}", (string id, string name) => id == _calendar && Events.TryRemove(name, out _) ? Results.NoContent() : Results.StatusCode(410));
+        app.MapDelete("/calendar/v3/calendars/{id}/events/{name}", (string id, string name)
+            => id == _calendar && Events.TryRemove(name, out _) ? Results.NoContent() : Results.StatusCode(410));
         app.MapPost("/revoke", () => { IsRevoked = true; });
         app.MapGet("/gmail/v1/users/me/profile", () => IsApiOff
             ? Results.Json(new { error = new { status = "PERMISSION_DENIED", details = new[] { new { reason = "SERVICE_DISABLED" } } } }, statusCode: 403)
@@ -112,8 +116,10 @@ public class FakeGmail : FakeServer
             int _from = int.Parse(pageToken ?? "0");
             lock (_mails)
             {
-                List<string> _ids = _mails.Where(m => m.at > _after && !m.json["labelIds"]!.AsArray().Any(l => q.Contains("-category:" + l!.ToString().Replace("CATEGORY_", "").ToLower()))).OrderByDescending(m => m.at).Select(m => m.id).ToList();
-                JsonObject _page = new JsonObject { ["messages"] = new JsonArray(_ids.Skip(_from).Take(5).Select(i => (JsonNode)new JsonObject { ["id"] = i }).ToArray()) };
+                List<string> _ids = _mails.Where(m => m.at > _after && !_isLeftOut(m.json, q)).OrderByDescending(m => m.at).Select(m => m.id).ToList();
+                JsonArray _found = new JsonArray();
+                foreach (string _id in _ids.Skip(_from).Take(5)) _found.Add(new JsonObject { ["id"] = _id });
+                JsonObject _page = new JsonObject { ["messages"] = _found };
                 if (_ids.Count > _from + 5) _page["nextPageToken"] = (_from + 5).ToString();
                 return Results.Json(_page);
             }
@@ -129,9 +135,13 @@ public class FakeGmail : FakeServer
         app.MapGet("/gmail/v1/users/me/messages/{id}", (string id, string format) =>
         {
             if (id.StartsWith("sent")) lock (Sent) return Results.Json(new { raw = Convert.ToBase64String(Sent[int.Parse(id[4..])].raw) });
-            if (format == "metadata") return Results.Json(new { threadId = "t" + id, payload = new { headers = new[] { new { name = "Message-Id", value = $"<{id}@example.com>" } } } });
+            var _header = new { name = "Message-Id", value = $"<{id}@example.com>" };
+            if (format == "metadata") return Results.Json(new { threadId = "t" + id, payload = new { headers = new[] { _header } } });
             Fetched.Enqueue(id);
             lock (_mails) return Results.Json(_mails.Single(m => m.id == id).json.DeepClone());
         });
     }
+
+    private static bool _isLeftOut(JsonObject mail, string query)
+        => mail["labelIds"]!.AsArray().Any(l => query.Contains("-category:" + l!.ToString().Replace("CATEGORY_", "").ToLower()));
 }

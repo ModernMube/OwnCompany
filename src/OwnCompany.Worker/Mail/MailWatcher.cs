@@ -48,6 +48,7 @@ public class MailWatcher : BackgroundService
         }
     }
 
+    /// <summary>Letters that made it here get sorted even if the rest didn't come through.</summary>
     private async Task _tryCheck(CancellationToken token)
     {
         try
@@ -65,7 +66,6 @@ public class MailWatcher : BackgroundService
             _log.LogWarning("Can't read the mailbox: {Error}", ex.Message);
             _mail.Trouble = ex.Message == Texts.GmailApiOff ? ex.Message : string.Format(Texts.GmailDown, ex.Message);
         }
-        //Letters that made it here get sorted even if the rest didn't come through
         _registry.Pack();
     }
 
@@ -77,11 +77,13 @@ public class MailWatcher : BackgroundService
         if (_registry.LastArrival(_account)?.AddDays(-1) is { } _last && _last > _since) _since = _last;
 
         List<string> _ids = new List<string>();
+        string _query = $"in:inbox -from:me -category:promotions -category:social -category:forums after:{new DateTimeOffset(_since).ToUnixTimeSeconds()}";
         string? _page = null;
         do
         {
-            string _query = Uri.EscapeDataString($"in:inbox -from:me -category:promotions -category:social -category:forums after:{new DateTimeOffset(_since).ToUnixTimeSeconds()}");
-            JsonNode _list = (await _mail.Get($"messages?maxResults=100&q={_query}{(_page == null ? "" : "&pageToken=" + Uri.EscapeDataString(_page))}", token))!;
+            string _path = "messages?maxResults=100&q=" + Uri.EscapeDataString(_query);
+            if (_page != null) _path += "&pageToken=" + Uri.EscapeDataString(_page);
+            JsonNode _list = (await _mail.Get(_path, token))!;
             _ids.AddRange(_list["messages"]?.AsArray().Select(m => m!["id"]!.ToString()) ?? new string[0]);
             _page = _list["nextPageToken"]?.ToString();
         } while (_page != null);
@@ -107,11 +109,14 @@ public class MailWatcher : BackgroundService
             _mail = new ParsedMail("?", "", Texts.NoSubject, "", message["snippet"]?.ToString() ?? "");
         }
 
-        _registry.Add(id, message["threadId"]!.ToString(), account, DateTimeOffset.FromUnixTimeMilliseconds(long.Parse(message["internalDate"]!.ToString())).UtcDateTime,
-            _mail, _raw, Convert.ToHexString(SHA256.HashData(_raw)));
+        DateTime _at = DateTimeOffset.FromUnixTimeMilliseconds(long.Parse(message["internalDate"]!.ToString())).UtcDateTime;
+        _registry.Add(id, message["threadId"]!.ToString(), account, _at, _mail, _raw, Convert.ToHexString(SHA256.HashData(_raw)));
     }
 
-    public static byte[] RawOf(JsonNode message) => Convert.FromBase64String(_padded(message["raw"]!.ToString().Replace('-', '+').Replace('_', '/')));
-
-    private static string _padded(string text) => text.PadRight((text.Length + 3) / 4 * 4, '=');
+    /// <summary>Google writes base64 with - and _, and leaves off the padding.</summary>
+    public static byte[] RawOf(JsonNode message)
+    {
+        string _text = message["raw"]!.ToString().Replace('-', '+').Replace('_', '/');
+        return Convert.FromBase64String(_text.PadRight((_text.Length + 3) / 4 * 4, '='));
+    }
 }

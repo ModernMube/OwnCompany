@@ -37,10 +37,17 @@ public class TelegramLink : BackgroundService
 
     private bool _isOnVps => _options.Relay.SshHost != "";
 
-    public TelegramStatus Status => _isOnVps ? new TelegramStatus(TelegramState.OnVps)
-        : _setup.Data.BotName == null ? new TelegramStatus(TelegramState.Missing, Error: _error)
-        : _setup.Data.OwnerId == 0 ? new TelegramStatus(TelegramState.WaitingForOwner, _setup.Data.BotName, _code, _error)
-        : new TelegramStatus(TelegramState.Connected, _setup.Data.BotName, Error: _error);
+    public TelegramStatus Status
+    {
+        get
+        {
+            SetupData _data = _setup.Data;
+            if (_isOnVps) return new TelegramStatus(TelegramState.OnVps);
+            if (_data.BotName == null) return new TelegramStatus(TelegramState.Missing, Error: _error);
+            if (_data.OwnerId == 0) return new TelegramStatus(TelegramState.WaitingForOwner, _data.BotName, _code, _error);
+            return new TelegramStatus(TelegramState.Connected, _data.BotName, Error: _error);
+        }
+    }
 
     /// <summary>Takes a new token. The old one stays if this one is no good.</summary>
     public async Task Connect(string token)

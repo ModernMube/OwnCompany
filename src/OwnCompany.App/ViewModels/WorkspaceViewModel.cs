@@ -80,8 +80,12 @@ public partial class WorkspaceViewModel : ObservableObject
 
     [ObservableProperty] private List<Choice<string?>> _colleagues = _everybody();
 
-    private static List<Choice<string?>> _everybody() => new List<Choice<string?>> { new Choice<string?>("Mindenki", null) }
-        .Concat(new[] { Staff.Szintia, Staff.Adam, Staff.Brigi, Staff.Veronika, Staff.Balint, Staff.Zsuzsa, Staff.Lajos }.Select(s => new Choice<string?>(Words.Name(s), s))).ToList();
+    private static List<Choice<string?>> _everybody()
+    {
+        List<Choice<string?>> _list = new List<Choice<string?>> { new Choice<string?>("Mindenki", null) };
+        foreach (string _id in Staff.Everybody) _list.Add(new Choice<string?>(Words.Name(_id), _id));
+        return _list;
+    }
 
     public List<Choice<WorkStatus?>> Statuses { get; } = new List<Choice<WorkStatus?>> { new Choice<WorkStatus?>("Minden állapot", null) }
         .Concat(Enum.GetValues<WorkStatus>().Select(s => new Choice<WorkStatus?>(Words.Status(s), s))).ToList();

@@ -19,11 +19,11 @@ public class DailyFolder
         _time = time;
     }
 
+    /// <summary>Other accounts on this machine have no business in here.</summary>
     public string Today()
     {
         string _today = Path.Combine(_root, _time.ToLocal(DateTime.UtcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         Directory.CreateDirectory(_today);
-        //Other accounts on this machine have no business in here
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(_root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return _today;
     }
@@ -35,17 +35,21 @@ public class DailyFolder
     public string FreePath(string name)
     {
         string _path = Path.Combine(Today(), name);
-        for (int i = 2; File.Exists(_path); i++) _path = Path.Combine(Today(), $"{Path.GetFileNameWithoutExtension(name)} ({i}){Path.GetExtension(name)}");
+        string _start = Path.GetFileNameWithoutExtension(name);
+        for (int i = 2; File.Exists(_path); i++) _path = Path.Combine(Today(), $"{_start} ({i}){Path.GetExtension(name)}");
         return _path;
     }
 
     /// <summary>Number first, then a name that every system takes. The name can come from a stranger.</summary>
     public static string NameOf(string no, string name)
     {
-        string _clean = string.Concat(name.Normalize(NormalizationForm.FormC).Select(c => char.IsControl(c) || _forbidden.Contains(c) ? ' ' : c)).Trim(' ', '.');
-        string _end = Path.GetExtension(_clean) is { Length: > 1 and <= 10 } _extension ? _extension : "";
+        IEnumerable<char> _allowed = name.Normalize(NormalizationForm.FormC).Select(c => char.IsControl(c) || _forbidden.Contains(c) ? ' ' : c);
+        string _clean = string.Concat(_allowed).Trim(' ', '.');
+        string _end = Path.GetExtension(_clean);
+        if (_end.Length is < 2 or > 10) _end = "";
         string _start = string.Join(' ', _clean[..^_end.Length].Split(' ', StringSplitOptions.RemoveEmptyEntries));
-        if (_start.Length > _longestName) _start = _start[..(char.IsHighSurrogate(_start[_longestName - 1]) ? _longestName - 1 : _longestName)];
+        if (_start.Length > _longestName) _start = _start[.._longestName];
+        if (_start != "" && char.IsHighSurrogate(_start[^1])) _start = _start[..^1];
         return $"{no.Replace('/', '-')} {_start.TrimEnd(' ', '.')}".TrimEnd() + _end;
     }
 
@@ -68,9 +72,11 @@ public class DailyFolder
     public void Tidy()
     {
         if (!Directory.Exists(_root)) return;
-        foreach (string _day in Directory.GetDirectories(_root).Where(d => DateTime.TryParseExact(Path.GetFileName(d), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)))
+        foreach (string _day in Directory.GetDirectories(_root))
         {
-            foreach (string _old in Directory.GetFiles(_day, ".*" + _unfinished).Where(f => File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-1))) Remove(_old);
+            if (!DateTime.TryParseExact(Path.GetFileName(_day), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) continue;
+            foreach (string _old in Directory.GetFiles(_day, ".*" + _unfinished))
+                if (File.GetLastWriteTimeUtc(_old) < DateTime.UtcNow.AddDays(-1)) Remove(_old);
             if (_day == Today() || Directory.EnumerateFileSystemEntries(_day).Any(f => Path.GetFileName(f) != ".DS_Store")) continue;
             Directory.Delete(_day, true);
         }

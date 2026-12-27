@@ -25,6 +25,7 @@ public class CodeRoom
     private readonly Sandbox _sandbox;
     private readonly string _folder;
 
+    /// <summary>A line of CodeJobs.</summary>
     private record Job(long WorkItemId, string Project, string Path, string Branch, string Base, string Check, bool? IsCheckOk, string CheckOutput);
 
     public CodeRoom(CompanyDb db, SetupStore setup, Sandbox sandbox, WorkerOptions options)
@@ -47,7 +48,8 @@ public class CodeRoom
         if (_check.Length > 300 || _check.Contains('\n')) return Texts.CodeLongCheck;
         string _name = Path.GetFileName(_path);
         if (Projects.Any(p => p.Path != _path && p.Name.Equals(_name, StringComparison.OrdinalIgnoreCase))) return string.Format(Texts.CodeSameName, _name);
-        _setup.Change(s => s with { Projects = s.Projects.Where(p => p.Path != _path).Append(new CodeProject(_name, _path, _check)).OrderBy(p => p.Name).ToList() });
+        CodeProject _new = new CodeProject(_name, _path, _check);
+        _setup.Change(s => s with { Projects = s.Projects.Where(p => p.Path != _path).Append(_new).OrderBy(p => p.Name).ToList() });
         return null;
     }
 
@@ -112,13 +114,16 @@ public class CodeRoom
         if (_job(taskId) is not { } _of || !Directory.Exists(_gitOf(taskId))) return null;
         CodeSpace _space = _open(_of, new CodeProject(_of.Project, _of.Path, _of.Check));
         List<CodeFile> _files = new List<CodeFile>();
-        foreach (string _line in _space.Git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--numstat", _of.Base, "HEAD").Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        string _list = _space.Git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--numstat", _of.Base, "HEAD");
+        foreach (string _line in _list.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             string[] _cells = _line.Split('\t', 3);
+            int.TryParse(_cells[0], out int _added);
+            int.TryParse(_cells[1], out int _removed);
             string _diff = _space.Git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", _of.Base, "HEAD", "--", ":(literal)" + _cells[2]);
             int _start = _diff.IndexOf("\n@@", StringComparison.Ordinal);
-            string _text = _start < 0 ? _diff : _diff[(_start + 1)..];
-            _files.Add(new CodeFile(_cells[2], int.TryParse(_cells[0], out int _added) ? _added : 0, int.TryParse(_cells[1], out int _removed) ? _removed : 0, _text.Length > _longestDiff ? _text[.._longestDiff] + "\n..." : _text));
+            if (_start >= 0) _diff = _diff[(_start + 1)..];
+            _files.Add(new CodeFile(_cells[2], _added, _removed, _diff.Cut(_longestDiff, "\n...")));
         }
         return _files.Count == 0 ? null : new CodeWork(_of.Project, _of.Branch, _files, _of.Check, _of.IsCheckOk, _of.CheckOutput);
     }
@@ -130,14 +135,16 @@ public class CodeRoom
         if (!Directory.Exists(_of.Path)) throw new CodeException(Texts.StyleNoFolder);
         string _name = _of.Branch;
         for (int i = 2; GitTool.Run(null, "-C", _of.Path, "branch", "--list", _name).Trim() != ""; i++) _name = $"{_of.Branch}-{i}";
-        GitTool.Run(null, "-C", _of.Path, "fetch", "-q", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--no-auto-maintenance", _gitOf(taskId), $"refs/heads/{_of.Branch}:refs/heads/{_name}");
+        GitTool.Run(null, "-C", _of.Path, "fetch", "-q", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--no-auto-maintenance",
+            _gitOf(taskId), $"refs/heads/{_of.Branch}:refs/heads/{_name}");
         return _name;
     }
 
     /// <summary>Copies of finished tasks go.</summary>
     public void Clean()
     {
-        foreach (long _id in _db.Query("SELECT j.WorkItemId FROM CodeJobs j JOIN WorkItems w ON w.Id=j.WorkItemId WHERE w.Status IN ('Closed', 'Rejected')", r => r.GetInt64(0)))
+        List<long> _finished = _db.Query("SELECT j.WorkItemId FROM CodeJobs j JOIN WorkItems w ON w.Id=j.WorkItemId WHERE w.Status IN ('Closed', 'Rejected')", r => r.GetInt64(0));
+        foreach (long _id in _finished)
         {
             _delete(_id);
             _db.Exec("DELETE FROM CodeJobs WHERE WorkItemId=$id", ("$id", _id));
@@ -147,7 +154,8 @@ public class CodeRoom
     private string _workOf(long id) => Path.Combine(_folder, id.ToString(), "work");
     private string _gitOf(long id) => Path.Combine(_folder, id.ToString(), "git");
 
-    private CodeSpace _open(Job job, CodeProject project) => new CodeSpace(job.WorkItemId, project, _workOf(job.WorkItemId), _gitOf(job.WorkItemId), job.Base);
+    private CodeSpace _open(Job job, CodeProject project)
+        => new CodeSpace(job.WorkItemId, project, _workOf(job.WorkItemId), _gitOf(job.WorkItemId), job.Base);
 
     private void _delete(long id)
     {
@@ -155,23 +163,43 @@ public class CodeRoom
         if (Directory.Exists(_path)) Directory.Delete(_path, true);
     }
 
-    private Job? _job(long id) => _db.Query("SELECT WorkItemId, Project, Path, Branch, Base, CheckCommand, CheckOk, CheckOutput FROM CodeJobs WHERE WorkItemId=$id",
-        r => new Job(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.IsDBNull(6) ? null : r.GetBoolean(6), r.GetString(7)), ("$id", id)).FirstOrDefault();
+    private Job? _job(long id)
+        => _db.Query("SELECT WorkItemId, Project, Path, Branch, Base, CheckCommand, CheckOk, CheckOutput FROM CodeJobs WHERE WorkItemId=$id", r => new Job(
+            r.GetInt64(0),
+            r.GetString(1),
+            r.GetString(2),
+            r.GetString(3),
+            r.GetString(4),
+            r.GetString(5),
+            r.IsDBNull(6) ? null : r.GetBoolean(6),
+            r.GetString(7)), ("$id", id)).FirstOrDefault();
 }
 
 /// <summary>Calls git without anybody's settings: no hooks, no filters, no helpers that could start something else.</summary>
 public static class GitTool
 {
+    private static readonly string[] _ownSettings =
+    {
+        "-c", "core.hooksPath=/dev/null",
+        "-c", "core.fsmonitor=false",
+        "-c", "core.symlinks=false",
+        "-c", "core.quotepath=false",
+        "-c", "core.precomposeunicode=true",
+        "-c", "commit.gpgsign=false",
+    };
+
     public static string Run(string? folder, params string[] args)
     {
-        ProcessStartInfo _info = new ProcessStartInfo("git") { RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8 };
+        ProcessStartInfo _info = new ProcessStartInfo("git", _ownSettings.Concat(args));
+        _info.RedirectStandardOutput = true;
+        _info.RedirectStandardError = true;
+        _info.StandardOutputEncoding = Encoding.UTF8;
         if (folder != null) _info.WorkingDirectory = folder;
         foreach (string _name in _info.Environment.Keys.Where(k => k.StartsWith("GIT_")).ToList()) _info.Environment.Remove(_name);
         _info.Environment["GIT_CONFIG_GLOBAL"] = "/dev/null";
         _info.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
         _info.Environment["GIT_TERMINAL_PROMPT"] = "0";
         _info.Environment["LC_ALL"] = "C";
-        foreach (string _arg in new[] { "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.symlinks=false", "-c", "core.quotepath=false", "-c", "core.precomposeunicode=true", "-c", "commit.gpgsign=false" }.Concat(args)) _info.ArgumentList.Add(_arg);
         using (Process _git = Process.Start(_info)!)
         {
             Task<string> _errors = _git.StandardError.ReadToEndAsync();
@@ -189,7 +217,10 @@ public static class GitTool
     /// <summary>The owner's own name for the commits, this is the only time we look at their settings.</summary>
     public static string OwnerSetting(string repository, string name)
     {
-        using (Process _git = Process.Start(new ProcessStartInfo("git", new[] { "-C", repository, "config", name }) { RedirectStandardOutput = true, RedirectStandardError = true })!)
+        ProcessStartInfo _info = new ProcessStartInfo("git", new[] { "-C", repository, "config", name });
+        _info.RedirectStandardOutput = true;
+        _info.RedirectStandardError = true;
+        using (Process _git = Process.Start(_info)!)
         {
             string _value = _git.StandardOutput.ReadToEnd().Trim();
             _git.WaitForExit();

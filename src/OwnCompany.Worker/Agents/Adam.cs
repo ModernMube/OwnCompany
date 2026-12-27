@@ -43,7 +43,14 @@ public class Adam : Desk
                     string? _document = input.Optional("document");
                     if (_document != null && Tools.Registry.Read(_document) == null) throw new ArgumentException($"there is no document {_document} in the registry");
                     string? _project = _who.Id == Staff.Balint ? _projectFor(item, _subtasks, input.Optional("project")) : null;
-                    _subtasks.Add(new NewWork(input.Text("title"), input.Text("details"), "", "") { RegistryNo = _document, Project = _project, Assignee = _who.Id, DueAt = item.DueAt, IsCareful = input.Optional("careful") == "yes" });
+                    _subtasks.Add(new NewWork(input.Text("title"), input.Text("details"), "", "")
+                    {
+                        RegistryNo = _document,
+                        Project = _project,
+                        Assignee = _who.Id,
+                        DueAt = item.DueAt,
+                        IsCareful = input.Optional("careful") == "yes",
+                    });
                     return $"{Tools.Staff.NameOf(_who.Id)} gets it when you finish this run. The task comes back to you with the result.";
                 }),
 
@@ -74,16 +81,21 @@ public class Adam : Desk
                         _letter = (input.Optional("to"), input.Optional("subject"), input.Optional("reply_to"), input.Optional("show_first") == "yes");
                         Tools.Letters.Check(item, _letter.to, _letter.answerTo);
                     }
-                    if (_kind == OfficeItemKind.Result && input.Optional("result_of") == null && _before.Any(s => s.Assignee == Staff.Lajos && s.Status == WorkStatus.Closed) && _before.All(s => s.Assignee == Staff.Lajos || s.Status != WorkStatus.Closed))
+                    string? _number = input.Optional("result_of");
+                    if (_kind == OfficeItemKind.Result && _number == null && _isOnlyResearch(_before))
                         throw new ArgumentException("what the researcher found goes over word for word with its sources, use result_of");
-                    _post = (_kind, input.Optional("result_of") is { } _number ? _resultOf(_before, _number) : input.Text("text"));
+                    _post = (_kind, _number != null ? _resultOf(_before, _number) : input.Text("text"));
                     return "It goes to the office when you finish this run.";
                 }),
         };
 
         await Tools.Runner.Run(Staff.Adam, item.Id, new List<ChatLine>(), _describe(item, _before), _tools, false, token);
 
-        if (_post?.kind == OfficeItemKind.ApprovalRequest) Tools.Letters.Post(item, _post.Value.text, _letter.to, _letter.subject, _letter.answerTo, Tools.Mail.CanSend ? Tools.Mail.Account : null, _letter.isForOwner);
+        if (_post?.kind == OfficeItemKind.ApprovalRequest)
+        {
+            string? _account = Tools.Mail.CanSend ? Tools.Mail.Account : null;
+            Tools.Letters.Post(item, _post.Value.text, _letter.to, _letter.subject, _letter.answerTo, _account, _letter.isForOwner);
+        }
         else if (_post != null) Tools.Work.ToOffice(item.Id, _post.Value.kind, Staff.Adam, _post.Value.text);
         else if (_subtasks.Count > 0) Tools.Work.Assign(item, _subtasks);
         else throw new AgentFailedException("no decision was made");
@@ -98,7 +110,14 @@ public class Adam : Desk
         string? _already = Tools.Code.ProjectOf(item.Id) ?? subtasks.FirstOrDefault(s => s.Project != null)?.Project;
         if (wanted == null) return _already;
         if (_already != null && _already != wanted) throw new ArgumentException($"this task is about {_already}, another project needs a task of its own");
-        return Tools.Code.Projects.Any(p => p.Name == wanted) ? wanted : throw new ArgumentException($"there is no project '{wanted}'. The owner can add one in the settings");
+        if (Tools.Code.Projects.All(p => p.Name != wanted)) throw new ArgumentException($"there is no project '{wanted}'. The owner can add one in the settings");
+        return wanted;
+    }
+
+    private static bool _isOnlyResearch(List<WorkItem> subtasks)
+    {
+        List<WorkItem> _done = subtasks.Where(s => s.Status == WorkStatus.Closed).ToList();
+        return _done.Count > 0 && _done.All(s => s.Assignee == Staff.Lajos);
     }
 
     private string _resultOf(List<WorkItem> subtasks, string number)
@@ -129,15 +148,25 @@ public class Adam : Desk
 
         List<WorkNote> _notes = Tools.Work.Notes(item.Id);
         if (_notes.Count > 0) _text.AppendLine("\n--- What was said in the office so far, the last line is the newest");
-        foreach (WorkNote _note in _notes) _text.AppendLine($"{(_note.Author == Staff.Owner ? "Owner" : _note.Author == Staff.Adam ? "You" : Tools.Staff.NameOf(_note.Author))}: {(_seen.TryGetValue(_note.Text, out long _from) ? $"(the result of #{_from})" : _note.Text)}");
+        foreach (WorkNote _note in _notes)
+        {
+            string _who = _note.Author == Staff.Owner ? "Owner" : _note.Author == Staff.Adam ? "You" : Tools.Staff.NameOf(_note.Author);
+            string _said = _seen.TryGetValue(_note.Text, out long _from) ? $"(the result of #{_from})" : _note.Text;
+            _text.AppendLine($"{_who}: {_said}");
+        }
 
         if (Tools.Letters.Get(item.Id) is { } _draft && _notes.All(n => LetterText.Split(n.Text).body != _draft.Body))
             _text.AppendLine($"\n--- The letter as the owner changed it, go on from this one\nTo: {_draft.To}\nSubject: {_draft.Subject}\n\n{_draft.Body}");
 
-        _text.AppendLine($"\n--- Projects {Tools.Staff.NameOf(Staff.Balint)} can work on: {(Tools.Code.Projects.Count == 0 ? "none, the owner can add them in the settings" : string.Join(", ", Tools.Code.Projects.Select(p => p.Name)))}");
+        string _projects = string.Join(", ", Tools.Code.Projects.Select(p => p.Name));
+        if (_projects == "") _projects = "none, the owner can add them in the settings";
+        _text.AppendLine($"\n--- Projects {Tools.Staff.NameOf(Staff.Balint)} can work on: {_projects}");
         _text.AppendLine("\n--- Colleagues");
-        foreach (StaffMember _who in StaffList.All.Where(m => m.Id != Staff.Szintia && m.Id != Staff.Adam))
-            _text.AppendLine($"{_who.Id} ({Tools.Staff.NameOf(_who.Id)}): {_who.Skills}. {(_who.IsActive ? $"Available, {_open.Count(w => w.Assignee == _who.Id)} tasks in hand" : "Not available yet")}");
+        foreach (StaffMember _member in StaffList.All.Where(m => m.Id != Staff.Szintia && m.Id != Staff.Adam))
+        {
+            string _state = _member.IsActive ? $"Available, {_open.Count(w => w.Assignee == _member.Id)} tasks in hand" : "Not available yet";
+            _text.AppendLine($"{_member.Id} ({Tools.Staff.NameOf(_member.Id)}): {_member.Skills}. {_state}");
+        }
         return _text.ToString();
     }
 }

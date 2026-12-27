@@ -4,7 +4,7 @@ namespace OwnCompany.Worker.Claude;
 
 /// <summary>
 /// Claude Code starts this small process to reach our tools. It only carries lines between stdin/stdout and the worker's socket,
-/// so no network port has to be opened.
+/// so no network port has to be opened. There's no time limit here, a tool may run somebody's tests, that's the worker's business.
 /// </summary>
 public static class ToolBridge
 {
@@ -17,7 +17,6 @@ public static class ToolBridge
             await _socket.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), token);
             return new NetworkStream(_socket, true);
         };
-        //A tool may run somebody's tests, the time limit is the worker's business
         using (HttpClient _http = new HttpClient(_handler) { Timeout = Timeout.InfiniteTimeSpan })
         {
             while (await Console.In.ReadLineAsync() is { } _line)

@@ -53,6 +53,7 @@ public class RelaySync : BackgroundService
         }
     }
 
+    /// <summary>A revoked mandate can't wait until Szintia gets to it, she may be busy with something long.</summary>
     private async Task _pullMessages(CancellationToken token)
     {
         List<RelayMessage> _messages = await _relay.WaitForMessages(token);
@@ -67,8 +68,8 @@ public class RelaySync : BackgroundService
                 Assignee = Staff.Szintia,
                 Created = _message.ReceivedAt,
             });
-            //This can't wait until Szintia gets to it, she may be busy with something long
-            if (Regex.IsMatch(_message.Text, @"^\s*/visszavon\b", RegexOptions.IgnoreCase) && _mandates.Revoke(_message.ReceivedAt)) _audit.Write(Staff.Owner, "mandate_revoked", _item.Id, "");
+            bool _isRevoke = Regex.IsMatch(_message.Text, @"^\s*/visszavon\b", RegexOptions.IgnoreCase);
+            if (_isRevoke && _mandates.Revoke(_message.ReceivedAt)) _audit.Write(Staff.Owner, "mandate_revoked", _item.Id, "");
             _audit.Write("relay", "message_received", _item.Id, $"message {_message.MessageId}, sent at {_message.ReceivedAt:u}");
         }
         await _relay.Acknowledge(_messages.Select(m => m.MessageId).ToArray(), token);
@@ -87,7 +88,8 @@ public class RelaySync : BackgroundService
     private async Task _syncReminders(CancellationToken token)
     {
         List<WorkItem> _coming = _work.Reminders(DateTime.UtcNow.AddDays(14));
-        string[] _sent = await _relay.SyncReminders(_coming.Select(w => new RelayReminder(w.Id.ToString(), w.DueAt!.Value, "⏰ " + w.Title)).ToList(), token);
+        List<RelayReminder> _reminders = _coming.Select(w => new RelayReminder(w.Id.ToString(), w.DueAt!.Value, "⏰ " + w.Title)).ToList();
+        string[] _sent = await _relay.SyncReminders(_reminders, token);
         foreach (WorkItem _item in _coming.Where(w => _sent.Contains(w.Id.ToString())))
         {
             _work.CloseReminder(_item.Id);

@@ -51,7 +51,7 @@ public class Brigi : Desk
         foreach (Document _letter in letters)
         {
             RegistryEntry _entry = _letter.Entry;
-            string _body = _letter.Text.Length > _longestExcerpt ? _letter.Text[.._longestExcerpt] + "..." : _letter.Text;
+            string _body = _letter.Text.Cut(_longestExcerpt);
             if (Tools.Registry.CorrectionFor(_entry.Address) is { } _kind) _text.AppendLine($"\nNote: the owner sorted this sender's earlier letter as {_kind.ToString().ToLower()}.");
             if (_entry.Type == DocumentType.File)
             {
@@ -59,7 +59,8 @@ public class Brigi : Desk
                 _text.AppendLine($"\n<letter no=\"{_entry.Id}\" type=\"file\">\nFile name: {Registry.Harmless(_entry.Subject)}\n\n{Registry.Harmless(_body)}\n</letter>");
                 continue;
             }
-            _text.AppendLine($"\n<letter no=\"{_entry.Id}\">\nFrom: {Registry.Harmless(_entry.Partner)} <{_entry.Address}>\nSubject: {Registry.Harmless(_entry.Subject)}\nReceived: {Tools.Time.Show(_entry.At)}");
+            _text.AppendLine($"\n<letter no=\"{_entry.Id}\">\nFrom: {Registry.Harmless(_entry.Partner)} <{_entry.Address}>");
+            _text.AppendLine($"Subject: {Registry.Harmless(_entry.Subject)}\nReceived: {Tools.Time.Show(_entry.At)}");
             if (_entry.Attachments != "") _text.AppendLine("Attachments: " + Registry.Harmless(_entry.Attachments));
             _text.AppendLine($"\n{Registry.Harmless(_body)}\n</letter>");
         }
@@ -76,7 +77,7 @@ public class Brigi : Desk
         {
             DateTime? _due = _cells[2] is "-" or "" ? null : Tools.Time.Parse(_cells[2]);
             if (_due < _letter.Entry.At) _due = null;
-            return new Sorting(_letter.Entry.Id, _kind, _due, _cells[3].Length > _longestSummary ? _cells[3][.._longestSummary] + "..." : _cells[3]);
+            return new Sorting(_letter.Entry.Id, _kind, _due, _cells[3].Cut(_longestSummary));
         }
         catch (ArgumentException)
         {
@@ -88,7 +89,8 @@ public class Brigi : Desk
     {
         AgentTool[] _tools =
         {
-            new AgentTool("registry_search", "Lists registered documents, incoming and outgoing, newest first, twenty at most. Every word has to appear in the document, its sender or its subject.",
+            new AgentTool("registry_search",
+                "Lists registered documents, incoming and outgoing, newest first, twenty at most. Every word has to appear in the document, its sender or its subject.",
                 new ToolField[]
                 {
                     new ToolField("words", "One or two telling words, beginnings are enough. Leave out to see the latest ones", false),
@@ -99,15 +101,15 @@ public class Brigi : Desk
                 {
                     RegistryFilter _filter = new RegistryFilter(Type: _choice<DocumentType>(input, "type"), Status: _choice<DocumentStatus>(input, "status"));
                     List<RegistryEntry> _found = Tools.Registry.Find(input.Optional("words") ?? "", _filter, 20);
-                    return _found.Count == 0 ? "Nothing like that in the registry." : string.Join("\n", _found.Select(e =>
-                        $"{e.No}, {Tools.Time.Show(e.At)}, {e.Type.ToString().ToLower()}, {e.Status.ToString().ToLower()}, {(e.Address == "" ? e.Partner : $"{e.Partner} <{e.Address}>")}: {e.Subject}{(e.Summary == "" ? "" : " - " + e.Summary)}{(e.DueAt == null ? "" : $" (due {Tools.Time.Show(e.DueAt)})")}"));
+                    return _found.Count == 0 ? "Nothing like that in the registry." : string.Join("\n", _found.Select(_line));
                 }),
 
             new AgentTool("registry_read", "Shows what's in one document.",
                 new ToolField[] { new ToolField("no", "Registry number, like B-2026/0012") },
                 input => Tools.Registry.Quote(input.Text("no")) is { Length: > 0 } _letter ? _letter.Trim() : throw new ArgumentException("no such number")),
 
-            new AgentTool("archive_fetch", "Puts a copy of a document into the owner's folder for today, from the archive if it's there already. Only if the owner wants the document itself.",
+            new AgentTool("archive_fetch",
+                "Puts a copy of a document into the owner's folder for today, from the archive if it's there already. Only if the owner wants the document itself.",
                 new ToolField[] { new ToolField("no", "Registry number, like B-2026/0012") },
                 input =>
                 {
@@ -121,6 +123,18 @@ public class Brigi : Desk
         if (Tools.Work.FinishSubtask(item, _result)) Tools.Audit.Write(Staff.Brigi, "finished", item.Id, "");
     }
 
+    private string _line(RegistryEntry entry)
+    {
+        string _who = entry.Address == "" ? entry.Partner : $"{entry.Partner} <{entry.Address}>";
+        string _text = $"{entry.No}, {Tools.Time.Show(entry.At)}, {entry.Type.ToString().ToLower()}, {entry.Status.ToString().ToLower()}, {_who}: {entry.Subject}";
+        if (entry.Summary != "") _text += " - " + entry.Summary;
+        if (entry.DueAt != null) _text += $" (due {Tools.Time.Show(entry.DueAt)})";
+        return _text;
+    }
+
     private static T? _choice<T>(ToolInput input, string field) where T : struct, Enum
-        => input.Optional(field) is not { } _name ? null : Enum.TryParse(_name, true, out T _value) ? _value : throw new ArgumentException($"'{_name}' is not a {field}");
+    {
+        if (input.Optional(field) is not { } _name) return null;
+        return Enum.TryParse(_name, true, out T _value) ? _value : throw new ArgumentException($"'{_name}' is not a {field}");
+    }
 }

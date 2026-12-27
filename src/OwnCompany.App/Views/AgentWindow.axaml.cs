@@ -27,7 +27,8 @@ public partial class AgentWindow : Window
             Patterns = new[] { "*.jpg", "*.jpeg", "*.png", "*.webp" },
             AppleUniformTypeIdentifiers = new[] { "public.jpeg", "public.png", "org.webmproject.webp" }
         };
-        IReadOnlyList<IStorageFile> _files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Fotó cseréje", FileTypeFilter = new[] { _pictures } });
+        FilePickerOpenOptions _options = new FilePickerOpenOptions { Title = "Fotó cseréje", FileTypeFilter = new[] { _pictures } };
+        IReadOnlyList<IStorageFile> _files = await StorageProvider.OpenFilePickerAsync(_options);
         if (_files.Count == 0) return;
 
         try

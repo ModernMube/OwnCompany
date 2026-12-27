@@ -56,7 +56,8 @@ public class Office : IAsyncDisposable
     {
         File.WriteAllText(Path.Combine(_folder, "gmail-client.secret"), "1.apps.googleusercontent.com secret");
         File.WriteAllText(Path.Combine(_folder, "gmail-token.secret"), FakeGmail.RefreshToken);
-        File.WriteAllText(Path.Combine(_folder, "setup.json"), $$"""{"IsDone":true,"MailAddress":"bela@example.com","HasCalendar":{{(withCalendar ? "true" : "false")}},"CanSend":{{(canSend ? "true" : "false")}}}""");
+        var _setup = new { IsDone = true, MailAddress = "bela@example.com", HasCalendar = withCalendar, CanSend = canSend };
+        File.WriteAllText(Path.Combine(_folder, "setup.json"), System.Text.Json.JsonSerializer.Serialize(_setup));
     }
 
     public void ForgetSetup() => File.Delete(Path.Combine(_folder, "setup.json"));
@@ -81,10 +82,15 @@ public class Office : IAsyncDisposable
     /// <summary>With a relay up it also waits for the two to find each other, else the first message gets the "parked" answer.</summary>
     public async Task StartWorker(params string[] more)
     {
-        _worker = WorkerApp.Build(new[]
+        List<string> _args = new List<string>
         {
-            $"--Company:DataPath={_folder}", $"--Company:ClaudePath={_claude}", "--Company:KeychainName=", $"--Company:TelegramApiUrl={Telegram.Url}", $"--Company:GoogleUrl={Gmail.Url}", $"--Company:Relay:LocalPort={_port}", "--Company:Relay:SshHost=", "--Company:SentCheckSeconds=0.05", "--Company:MemorySeconds=0.3", "--Company:AllowLocalWeb=true",
-        }.Concat(more).ToArray());
+            $"--Company:DataPath={_folder}", $"--Company:ClaudePath={_claude}", "--Company:KeychainName=",
+            $"--Company:TelegramApiUrl={Telegram.Url}", $"--Company:GoogleUrl={Gmail.Url}",
+            $"--Company:Relay:LocalPort={_port}", "--Company:Relay:SshHost=",
+            "--Company:SentCheckSeconds=0.05", "--Company:MemorySeconds=0.3", "--Company:AllowLocalWeb=true",
+        };
+        _args.AddRange(more);
+        _worker = WorkerApp.Build(_args.ToArray());
         await _worker.StartAsync();
         if (_relay != null) await Until(() => _relay.Services.GetRequiredService<MainMachine>().IsOnline, "worker at the relay");
     }

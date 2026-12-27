@@ -15,7 +15,9 @@ public partial class SetupViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(Statement), nameof(IsClaudeMissing), nameof(CanSignIn), nameof(IsSigningIn), nameof(IsClaudeReady), nameof(ClaudeLine), nameof(ClaudeError),
         nameof(IsBotMissing), nameof(IsPairing), nameof(IsBotReady), nameof(TelegramLine), nameof(TelegramError), nameof(PairLink), nameof(PairCode), nameof(FinishText),
         nameof(HasMail), nameof(IsClientMissing), nameof(CanOpenGmail), nameof(IsOpeningGmail), nameof(IsGmailReady), nameof(GmailError), nameof(GmailLine), nameof(GmailPage),
-        nameof(NeedsCalendar), nameof(NeedsSending), nameof(NeedsSignIn), nameof(HasCalendar), nameof(CalendarError), nameof(HasNas), nameof(IsNasReady), nameof(IsEnteringNas), nameof(NasLine), nameof(NasError), nameof(Projects), nameof(HasProjects), nameof(CanGiveMandate), nameof(HasMandate), nameof(MandateLine))]
+        nameof(NeedsCalendar), nameof(NeedsSending), nameof(NeedsSignIn), nameof(HasCalendar), nameof(CalendarError))]
+    [NotifyPropertyChangedFor(nameof(HasNas), nameof(IsNasReady), nameof(IsEnteringNas), nameof(NasLine), nameof(NasError), nameof(Projects), nameof(HasProjects))]
+    [NotifyPropertyChangedFor(nameof(CanGiveMandate), nameof(HasMandate), nameof(MandateLine))]
     [NotifyCanExecuteChangedFor(nameof(FinishCommand))]
     private SetupStatus? _status;
 
@@ -83,15 +85,23 @@ public partial class SetupViewModel : ObservableObject
     private ClaudeState? _claude => Status?.Claude.State;
     private TelegramState? _telegram => Status?.Telegram.State;
 
-    public string Statement => !IsClaudeReady ? "Először Claude-ot kötjük be."
-        : _telegram == TelegramState.Missing ? "Most jön a Telegram."
-        : _telegram == TelegramState.WaitingForOwner ? "Írj rá a botodra." : "Minden készen áll.";
+    public string Statement
+    {
+        get
+        {
+            if (!IsClaudeReady) return "Először Claude-ot kötjük be.";
+            if (_telegram == TelegramState.Missing) return "Most jön a Telegram.";
+            return _telegram == TelegramState.WaitingForOwner ? "Írj rá a botodra." : "Minden készen áll.";
+        }
+    }
 
     public bool IsClaudeMissing => _claude == ClaudeState.Missing;
     public bool CanSignIn => _claude is ClaudeState.SignedOut or ClaudeState.NoSubscription;
     public bool IsSigningIn => _claude == ClaudeState.SigningIn;
     public bool IsClaudeReady => _claude == ClaudeState.Ready;
-    public string ClaudeError => _claude == ClaudeState.NoSubscription ? "Ehhez a fiókhoz nem tartozik fizetős előfizetés. Jelentkezz be azzal, amelyikhez igen." : Status?.Claude.Error ?? "";
+    public string ClaudeError => _claude == ClaudeState.NoSubscription
+        ? "Ehhez a fiókhoz nem tartozik fizetős előfizetés. Jelentkezz be azzal, amelyikhez igen."
+        : Status?.Claude.Error ?? "";
 
     public string ClaudeLine
     {
@@ -107,7 +117,9 @@ public partial class SetupViewModel : ObservableObject
     public bool IsPairing => _telegram == TelegramState.WaitingForOwner && !IsChangingBot;
     public bool IsBotReady => _telegram is TelegramState.Connected or TelegramState.OnVps && !IsChangingBot;
     public string TelegramError => Status?.Telegram.Error ?? "";
-    public string TelegramLine => _telegram == TelegramState.OnVps ? "A bot a VPS-en fut." : $"Összekötve: @{Status?.Telegram.BotName}. Csak a te üzeneteidre válaszol.";
+    public string TelegramLine => _telegram == TelegramState.OnVps
+        ? "A bot a VPS-en fut."
+        : $"Összekötve: @{Status?.Telegram.BotName}. Csak a te üzeneteidre válaszol.";
     public string PairCode => Status?.Telegram.PairCode ?? "";
     public Uri? PairLink => PairCode == "" ? null : new Uri($"https://t.me/{Status!.Telegram.BotName}?start={PairCode}");
     public string FinishText => IsBotReady ? "Kezdhetjük" : "Kezdjük Telegram nélkül";
@@ -138,11 +150,23 @@ public partial class SetupViewModel : ObservableObject
     public int[] MandateLimitChoices => new[] { 1, 3, 5, 10, 20 };
 
     /// <summary>What the owner is about to say yes to.</summary>
-    public string MandateQuestion => $"{Words.Name(Staff.Szintia)} {MandateDays} napig jóváhagyás nélkül küldhet {(MandateScope == 0 ? "válaszlevelet" : "új levelet és választ is")} "
-        + $"{(MandatePartners.Trim() == "" ? "bárkinek, akinek innen már írtál" : "ezekre a címekre: " + MandatePartners.Trim())}. Naponta legfeljebb {MandateLimit} mehet ki. Az elküldött levelet nem lehet visszavonni.";
+    public string MandateQuestion
+    {
+        get
+        {
+            string _what = MandateScope == 0 ? "válaszlevelet" : "új levelet és választ is";
+            string _whom = MandatePartners.Trim() == "" ? "bárkinek, akinek innen már írtál" : "ezekre a címekre: " + MandatePartners.Trim();
+            return $"{Words.Name(Staff.Szintia)} {MandateDays} napig jóváhagyás nélkül küldhet {_what} {_whom}. "
+                + $"Naponta legfeljebb {MandateLimit} mehet ki. Az elküldött levelet nem lehet visszavonni.";
+        }
+    }
 
     [RelayCommand]
-    private Task GiveMandate() => _do(async () => MandateError = await _client.GiveMandate(new MandateEdit((MandateScope)MandateScope, MandatePartners, MandateLimit, MandateDays)) ?? "");
+    private Task GiveMandate() => _do(async () =>
+    {
+        MandateEdit _edit = new MandateEdit((MandateScope)MandateScope, MandatePartners, MandateLimit, MandateDays);
+        MandateError = await _client.GiveMandate(_edit) ?? "";
+    });
 
     [RelayCommand]
     private Task RevokeMandate() => _do(_client.RevokeMandate);

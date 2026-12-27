@@ -38,7 +38,8 @@ public class QuotaKeeper : BackgroundService
             {
                 List<WorkItem> _moved = _work.Postpone(_until.Value);
                 foreach (WorkItem _item in _moved) _audit.Write(Staff.Adam, "postponed", _item.Id, $"until {_time.Show(_until)}");
-                if (_moved.Count > 0) _chat.Send($"tight:{_until:yyyyMMddHH}", string.Format(Texts.Postponed, _staff.NameOf(Staff.Adam), _time.ToLocal(_until.Value).ToString("MM.dd. HH:mm")));
+                string _refill = _time.ToLocal(_until.Value).ToString("MM.dd. HH:mm");
+                if (_moved.Count > 0) _chat.Send($"tight:{_until:yyyyMMddHH}", string.Format(Texts.Postponed, _staff.NameOf(Staff.Adam), _refill));
             }
             await Task.Delay(1000, stoppingToken);
         }

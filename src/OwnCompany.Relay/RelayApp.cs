@@ -39,7 +39,8 @@ public static class RelayApp
     }
 
     /// <summary>Holds the request open for up to 'wait' seconds, so new messages get through right away.</summary>
-    private static async Task<List<RelayMessage>> _inbox(int? wait, RelayStore store, RelayOptions options, MainMachine mainMachine, IHostApplicationLifetime life, CancellationToken token)
+    private static async Task<List<RelayMessage>> _inbox(int? wait, RelayStore store, RelayOptions options, MainMachine mainMachine,
+        IHostApplicationLifetime life, CancellationToken token)
     {
         long _botId = long.Parse(options.BotToken.Split(':')[0]);
         DateTime _until = DateTime.UtcNow.AddSeconds(Math.Clamp(wait ?? 0, 0, 30));

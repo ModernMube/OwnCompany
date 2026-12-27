@@ -5,7 +5,9 @@ using OwnCompany.Worker.Storage;
 
 namespace OwnCompany.Worker;
 
-/// <summary>Tidies the memory: what ran out goes, what's needed again and again is offered to be kept. Finished copies of code go too. Takes no tokens.</summary>
+/// <summary>
+/// Tidies the memory: what ran out goes, what's needed again and again is offered to be kept. Finished copies of code go too. No tokens.
+/// </summary>
 public class MemoryKeeper : BackgroundService
 {
     private readonly MemoryStore _memory;

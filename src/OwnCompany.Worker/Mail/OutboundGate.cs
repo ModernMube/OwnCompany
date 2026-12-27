@@ -6,8 +6,9 @@ using OwnCompany.Worker.Storage;
 namespace OwnCompany.Worker.Mail;
 
 /// <summary>
-/// The only way out of the company. It sends what the owner approved in the office, or in advance by a mandate, letter by letter and to the
-/// last character, and no agent has a tool that leads here. If it can't tell whether a letter went out, it looks among the sent ones, and never just tries again.
+/// The only way out of the company. It sends what the owner approved, in the office or in advance by a mandate, to the last character, and
+/// no agent has a tool that leads here. If it can't tell whether a letter went out, it looks among the sent ones, and never just tries
+/// again.
 /// </summary>
 public class OutboundGate : BackgroundService
 {
@@ -29,6 +30,7 @@ public class OutboundGate : BackgroundService
         _log = log;
     }
 
+    /// <summary>What's still in Sending when a round starts got stuck there: we crashed, or Google never answered.</summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -36,7 +38,6 @@ public class OutboundGate : BackgroundService
             TimeSpan _pause = TimeSpan.FromMilliseconds(500);
             try
             {
-                //Whatever is halfway at this point got stuck there: we crashed, or Google never answered
                 foreach (ApprovedLetter _letter in _letters.In(LetterState.Sending)) await _lookFor(_letter, stoppingToken);
                 foreach (ApprovedLetter _letter in _letters.In(LetterState.Approved)) await _send(_letter, stoppingToken);
             }
@@ -49,9 +50,11 @@ public class OutboundGate : BackgroundService
         }
     }
 
+    /// <summary>If it breaks off in any other way than a clear no, it stays in Sending, and the next round finds out what became of it.</summary>
     private async Task _send(ApprovedLetter letter, CancellationToken token)
     {
-        if (LetterDesk.HashOf(letter.Account, new LetterEdit(letter.To, letter.Subject, letter.Body)) != letter.Hash) { _failed(letter, Texts.LetterChanged); return; }
+        string _hash = LetterDesk.HashOf(letter.Account, new LetterEdit(letter.To, letter.Subject, letter.Body));
+        if (_hash != letter.Hash) { _failed(letter, Texts.LetterChanged); return; }
         if (!_letters.IsAllowed(letter)) { _failed(letter, Texts.MandateEnded); return; }
         if (!_mail.CanSend || _mail.Account != letter.Account) { _failed(letter, Texts.CantSend); return; }
 
@@ -77,7 +80,6 @@ public class OutboundGate : BackgroundService
         {
             _failed(letter, ex.Message);
         }
-        //Anything else leaves it in Sending, and the next round finds out what became of it
     }
 
     /// <summary>What it takes to get into the conversation of the letter we answer. Without that letter it's a mail like any other.</summary>
@@ -85,9 +87,12 @@ public class OutboundGate : BackgroundService
     {
         if (_letters.MailIdOf(letter.AnswerTo, letter.Account) is not { } _id) return (null, null, null);
         JsonNode? _old = await _mail.Get($"messages/{Uri.EscapeDataString(_id)}?format=metadata&metadataHeaders=Message-ID&metadataHeaders=References", token);
-        string? _header(string name) => _old?["payload"]?["headers"]?.AsArray().FirstOrDefault(h => string.Equals(h!["name"]!.ToString(), name, StringComparison.OrdinalIgnoreCase))?["value"]?.ToString();
-        return (_header("Message-ID"), _header("References"), _old?["threadId"]?.ToString());
+        JsonArray? _headers = _old?["payload"]?["headers"]?.AsArray();
+        return (_header(_headers, "Message-ID"), _header(_headers, "References"), _old?["threadId"]?.ToString());
     }
+
+    private static string? _header(JsonArray? headers, string name)
+        => headers?.FirstOrDefault(h => h!["name"]!.ToString().Equals(name, StringComparison.OrdinalIgnoreCase))?["value"]?.ToString();
 
     /// <summary>Gmail may take a moment to list it, hence the few looks. If it isn't there after all, the owner decides.</summary>
     private async Task _lookFor(ApprovedLetter letter, CancellationToken token)
@@ -120,7 +125,8 @@ public class OutboundGate : BackgroundService
     private void _sent(ApprovedLetter letter, string mailId)
     {
         _letters.SetSent(letter, mailId);
-        _audit.Write("gate", "letter_sent", letter.WorkItemId, $"{letter.To}, {letter.Hash}, {mailId}{(letter.MandateId == null ? "" : ", by mandate #" + letter.MandateId)}");
+        string _by = letter.MandateId == null ? "" : ", by mandate #" + letter.MandateId;
+        _audit.Write("gate", "letter_sent", letter.WorkItemId, $"{letter.To}, {letter.Hash}, {mailId}{_by}");
         try { _room.WriteOutgoing(); }
         catch (IOException ex) { _log.LogWarning("The copy of a sent letter has to wait: {Error}", ex.Message); }
     }
@@ -131,5 +137,9 @@ public class OutboundGate : BackgroundService
         _audit.Write("gate", "letter_not_sent", letter.WorkItemId, $"{letter.To}, {letter.Hash}: {error}");
     }
 
-    private static string _why(Exception ex) => ex is MailSignedOutException ? Texts.GmailExpired : ex.Message == Texts.GmailApiOff ? ex.Message : string.Format(Texts.GmailDown, ex.Message);
+    private static string _why(Exception ex)
+    {
+        if (ex is MailSignedOutException) return Texts.GmailExpired;
+        return ex.Message == Texts.GmailApiOff ? ex.Message : string.Format(Texts.GmailDown, ex.Message);
+    }
 }

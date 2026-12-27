@@ -13,14 +13,17 @@ public enum MemoryLevel
     ShortTerm
 }
 
+/// <summary>A Guide is how the owner writes letters or code, one for each colleague who needs it.</summary>
 public enum MemoryKind { Fact, Preference, Rule, Correction, Guide }
 
 /// <summary>One thing to remember. Scope is a colleague's id, or Global. Uses counts the last 30 days.</summary>
-public record MemoryEntry(long Id, MemoryLevel Level, string Scope, MemoryKind Kind, string Text, string Author, DateTime Created, DateTime? ExpiresAt, int Uses, DateTime? ArchivedAt, long? Replaces)
+public record MemoryEntry(long Id, MemoryLevel Level, string Scope, MemoryKind Kind, string Text, string Author,
+    DateTime Created, DateTime? ExpiresAt, int Uses, DateTime? ArchivedAt, long? Replaces)
 {
     public const string Global = "global";
 }
 
+/// <summary>A new memory, or a new version of an old one.</summary>
 public record MemoryEdit(MemoryLevel Level, string Scope, MemoryKind Kind, string Text);
 
 /// <summary>Where the owner's code is that Bálint should learn from.</summary>

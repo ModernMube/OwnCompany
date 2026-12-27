@@ -7,7 +7,8 @@ using OwnCompany.Worker.Mail;
 namespace OwnCompany.Worker.Storage;
 
 /// <summary>A letter the owner said yes to, with all that's needed to send it. MandateId is set if they said it in advance, by a mandate.</summary>
-public record ApprovedLetter(long Id, long WorkItemId, string Account, string To, string Subject, string Body, string? AnswerTo, string Hash, DateTime ApprovedAt, byte[]? Raw, long? MandateId = null);
+public record ApprovedLetter(long Id, long WorkItemId, string Account, string To, string Subject, string Body, string? AnswerTo, string Hash,
+    DateTime ApprovedAt, byte[]? Raw, long? MandateId = null);
 
 /// <summary>
 /// Letters waiting to go out. The colleagues can only put drafts here. Approve is the owner's button in the office and nothing else
@@ -30,8 +31,9 @@ public class LetterDesk
     }
 
     /// <summary>The one still to be sent. A task that was opened again can have older ones too, those are history.</summary>
-    public OutgoingLetter? Get(long workId)
-        => _db.Query($"SELECT {_columns} FROM Letters l LEFT JOIN Registry r ON r.Id=l.RegistryId WHERE l.WorkItemId=$id AND l.State<>'Sent'", _read, ("$id", workId)).FirstOrDefault();
+    public OutgoingLetter? Get(long workId) => _db.Query($"""
+        SELECT {_columns} FROM Letters l LEFT JOIN Registry r ON r.Id=l.RegistryId WHERE l.WorkItemId=$id AND l.State<>'Sent'
+        """, _read, ("$id", workId)).FirstOrDefault();
 
     /// <summary>
     /// Ádám's draft, straight to the owner's desk. Without an address it answers the letter given in answerTo, or stays as it was the
@@ -44,49 +46,73 @@ public class LetterDesk
         OutgoingLetter? _last = Get(item.Id);
         Document? _asked = _letter(answerTo ?? item.RegistryNo);
         string? _back = _asked == null ? null : _answerAddress(_asked.Entry);
-        if (to != null && _asked != null && !new[] { _back, _asked.Entry.Address }.Contains(to, StringComparer.OrdinalIgnoreCase)) _asked = null;
-        bool _isSame = to == null && answerTo == null && _last != null;
+        bool _isToThem = to == null || to.Equals(_back, StringComparison.OrdinalIgnoreCase) || to.Equals(_asked?.Entry.Address, StringComparison.OrdinalIgnoreCase);
+        if (!_isToThem) _asked = null;
 
         (string _body, string _missing) = LetterText.Split(text);
+        string _subject = _asked == null ? subject ?? item.Title : LetterText.AnswerSubject(_asked.Entry.Subject);
+        LetterEdit _draft = new LetterEdit(to ?? _back ?? "", _subject, _body);
+        string? _answered = _asked?.Entry.No;
+        if (to == null && answerTo == null && _last != null)
+        {
+            _draft = new LetterEdit(_last.To, _last.Subject, _body);
+            _answered = _last.AnswerTo;
+        }
         return _db.InTransaction(s =>
         {
             if (!WorkStore.IsBeingDone(s, item.Id)) return false;
-            LetterEdit _letter = new LetterEdit(_isSame ? _last!.To : to ?? _back ?? "", _isSame ? _last!.Subject : _asked != null ? LetterText.AnswerSubject(_asked.Entry.Subject) : subject ?? item.Title, _body);
-            string? _answered = _isSame ? _last!.AnswerTo : _asked?.Entry.No;
-            (long? _mandate, string? _held) = account == null ? (null, null) : _mandates.Judge(s, item, _letter, _missing, _asked?.Entry, _last != null);
+            long? _mandate = null;
+            string? _held = null;
+            if (account != null) (_mandate, _held) = _mandates.Judge(s, item, _draft, _missing, _asked?.Entry, _last != null);
             if (_mandate != null && isForOwner) (_mandate, _held) = (null, Texts.HeldByAdam);
-            _put(s, item.Id, _letter.To, _letter.Subject, _body, _missing, _answered, _held);
+            _put(s, item.Id, _draft.To, _draft.Subject, _body, _missing, _answered, _held);
             WorkStore.ToOfficeIn(s, item.Id, OfficeItemKind.ApprovalRequest, Staff.Adam, text, _mandate != null);
-            return _mandate == null || _approve(s, item.Id, new LetterEdit(_letter.To.Trim(), _letter.Subject.ReplaceLineEndings(" ").Trim(), _body), account!, _mandate);
+            if (_mandate == null) return true;
+            return _approve(s, item.Id, new LetterEdit(_draft.To.Trim(), _draft.Subject.ReplaceLineEndings(" ").Trim(), _body), account!, _mandate);
         });
     }
 
-    /// <summary>An address has to come from the owner's words, now or in the memory, or from the registry, a model could make one up. Throws if it doesn't.</summary>
+    /// <summary>
+    /// An address has to come from the owner's words, now or in the memory, or from the registry, a model could make one up. Throws if it
+    /// doesn't.
+    /// </summary>
     public void Check(WorkItem item, string? to, string? answerTo)
     {
         if (answerTo != null && _letter(answerTo) == null) throw new ArgumentException($"{answerTo} is not an incoming mail in the registry");
         if (to == null) return;
-        List<string> _given = LetterText.Recipients(to)?.Select(r => r.Address.ToLowerInvariant()).ToList() ?? throw new ArgumentException("'to' has to be an email address");
-        HashSet<string> _said = LetterText.AddressesIn(item.Title + "\n" + item.Details + "\n" + string.Join("\n", _db.InTransaction(s => WorkStore.NotesIn(s, item.Id)).Where(n => n.Author == Staff.Owner).Select(n => n.Text))).ToHashSet();
-        _said.UnionWith(_db.Query("SELECT Text FROM Memory WHERE ArchivedAt IS NULL AND (ExpiresAt IS NULL OR ExpiresAt > $now)", r => r.GetString(0), ("$now", DateTime.UtcNow)).SelectMany(LetterText.AddressesIn));
-        if (_given.FirstOrDefault(a => !_said.Contains(a) && _db.Count("SELECT COUNT(*) FROM Registry WHERE Address=$address", ("$address", a)) == 0) is { } _unknown)
-            throw new ArgumentException($"nobody gave the address {_unknown}. Leave 'to' out, the owner will fill it in");
+        List<MimeKit.MailboxAddress>? _given = LetterText.Recipients(to);
+        if (_given == null) throw new ArgumentException("'to' has to be an email address");
+
+        List<string> _words = new List<string> { item.Title, item.Details };
+        _words.AddRange(_db.InTransaction(s => WorkStore.NotesIn(s, item.Id)).Where(n => n.Author == Staff.Owner).Select(n => n.Text));
+        _words.AddRange(_db.Query("SELECT Text FROM Memory WHERE ArchivedAt IS NULL AND (ExpiresAt IS NULL OR ExpiresAt > $now)", r => r.GetString(0),
+            ("$now", DateTime.UtcNow)));
+        HashSet<string> _said = _words.SelectMany(LetterText.AddressesIn).ToHashSet();
+        foreach (string _address in _given.Select(r => r.Address.ToLowerInvariant()))
+        {
+            if (_said.Contains(_address) || _db.Count("SELECT COUNT(*) FROM Registry WHERE Address=$address", ("$address", _address)) > 0) continue;
+            throw new ArgumentException($"nobody gave the address {_address}. Leave 'to' out, the owner will fill it in");
+        }
     }
 
     /// <summary>The owner writes it, or wants to mail a finished text. The task stays on the desk, only as a letter from now on.</summary>
     public bool Start(long workId)
     {
         WorkItem? _item = _db.InTransaction(s => WorkStore.GetIn(s, workId));
-        if (_item is not { Status: WorkStatus.InOffice, OfficeKind: not OfficeItemKind.ApprovalRequest } || _item.SourceType is "copy" or Agents.StyleBook.Source) return false;
+        if (_item == null || _item.Status != WorkStatus.InOffice || _item.OfficeKind == OfficeItemKind.ApprovalRequest) return false;
+        if (_item.SourceType is "copy" or Agents.StyleBook.Source) return false;
         OutgoingLetter? _last = Get(workId);
         Document? _asked = _letter(_item.RegistryNo);
+        string _to = _last?.To ?? (_asked == null ? "" : _answerAddress(_asked.Entry));
+        string _subject = _last?.Subject ?? (_asked == null ? _item.Title : LetterText.AnswerSubject(_asked.Entry.Subject));
+        string? _answered = _last == null ? _asked?.Entry.No : _last.AnswerTo;
         return _db.InTransaction(s =>
         {
             if (s.Exec("UPDATE WorkItems SET OfficeKind='ApprovalRequest' WHERE Id=$id AND Status='InOffice'", ("$id", workId)) == 0) return false;
-            string _text = _item.OfficeKind == OfficeItemKind.Result ? WorkStore.NotesIn(s, workId).LastOrDefault(n => n.Author != Staff.Owner)?.Text ?? "" : "";
-            (string _body, string _missing) = LetterText.Split(_text);
-            _put(s, workId, _last?.To ?? (_asked == null ? "" : _answerAddress(_asked.Entry)), _last?.Subject ?? (_asked == null ? _item.Title : LetterText.AnswerSubject(_asked.Entry.Subject)),
-                _body, _missing, _last == null ? _asked?.Entry.No : _last.AnswerTo);
+            string? _text = null;
+            if (_item.OfficeKind == OfficeItemKind.Result) _text = WorkStore.NotesIn(s, workId).LastOrDefault(n => n.Author != Staff.Owner)?.Text;
+            (string _body, string _missing) = LetterText.Split(_text ?? "");
+            _put(s, workId, _to, _subject, _body, _missing, _answered);
             return true;
         });
     }
@@ -104,13 +130,17 @@ public class LetterDesk
 
     private bool _approve(DbSession s, long workId, LetterEdit edit, string account, long? mandate)
     {
-        if (s.Exec($"""
-            UPDATE Letters SET Recipient=$to, Subject=$subject, Body=$body, Account=$account, Hash=$hash, Raw=NULL, Error=NULL, Held=NULL, MandateId=$mandate, ApprovedAt=$now, State='Approved'
+        int _count = s.Exec($"""
+            UPDATE Letters SET Recipient=$to, Subject=$subject, Body=$body, Account=$account, Hash=$hash, Raw=NULL, Error=NULL, Held=NULL,
+                MandateId=$mandate, ApprovedAt=$now, State='Approved'
             WHERE WorkItemId=$id AND State IN ('Draft', 'Failed') AND {_isOnDesk}
-            """, ("$id", workId), ("$to", edit.To), ("$subject", edit.Subject), ("$body", edit.Body), ("$account", account), ("$hash", HashOf(account, edit)), ("$mandate", mandate), ("$now", DateTime.UtcNow)) == 0) return false;
+            """, ("$id", workId), ("$to", edit.To), ("$subject", edit.Subject), ("$body", edit.Body), ("$account", account),
+            ("$hash", HashOf(account, edit)), ("$mandate", mandate), ("$now", DateTime.UtcNow));
+        if (_count == 0) return false;
         (long _id, long? _number, string? _answerTo) = s.Query("SELECT Id, RegistryId, AnswerTo FROM Letters WHERE WorkItemId=$id AND State='Approved'",
             r => (r.GetInt64(0), r.IsDBNull(1) ? (long?)null : r.GetInt64(1), r.IsDBNull(2) ? null : r.GetString(2)), ("$id", workId)).Single();
-        s.Exec("UPDATE Letters SET RegistryId=$registry WHERE Id=$id", ("$registry", _registry.NumberLetter(s, _number, _id, workId, edit, _answerTo)), ("$id", _id));
+        long _registryId = _registry.NumberLetter(s, _number, _id, workId, edit, _answerTo);
+        s.Exec("UPDATE Letters SET RegistryId=$registry WHERE Id=$id", ("$registry", _registryId), ("$id", _id));
         return true;
     }
 
@@ -119,9 +149,21 @@ public class LetterDesk
 
     /// <summary>Letters in this state, the oldest approval first.</summary>
     public List<ApprovedLetter> In(LetterState state)
-        => _db.Query("SELECT Id, WorkItemId, Account, Recipient, Subject, Body, AnswerTo, Hash, ApprovedAt, Raw, MandateId FROM Letters WHERE State=$state AND RegistryId IS NOT NULL ORDER BY ApprovedAt",
-            r => new ApprovedLetter(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6), r.GetString(7), Core.Db.ReadUtc(r, 8), r.IsDBNull(9) ? null : r.GetFieldValue<byte[]>(9), r.IsDBNull(10) ? null : r.GetInt64(10)),
-            ("$state", state));
+        => _db.Query("""
+            SELECT Id, WorkItemId, Account, Recipient, Subject, Body, AnswerTo, Hash, ApprovedAt, Raw, MandateId FROM Letters
+            WHERE State=$state AND RegistryId IS NOT NULL ORDER BY ApprovedAt
+            """, r => new ApprovedLetter(
+                r.GetInt64(0),
+                r.GetInt64(1),
+                r.GetString(2),
+                r.GetString(3),
+                r.GetString(4),
+                r.GetString(5),
+                r.IsDBNull(6) ? null : r.GetString(6),
+                r.GetString(7),
+                Core.Db.ReadUtc(r, 8),
+                r.IsDBNull(9) ? null : r.GetFieldValue<byte[]>(9),
+                r.IsDBNull(10) ? null : r.GetInt64(10)), ("$state", state));
 
     /// <summary>False if the mandate it was approved by has ended since. The owner's own yes doesn't run out.</summary>
     public bool IsAllowed(ApprovedLetter letter) => letter.MandateId == null || _mandates.Current?.Id == letter.MandateId;
@@ -130,28 +172,37 @@ public class LetterDesk
     public bool SetSending(long id, byte[] raw)
         => _db.Exec("UPDATE Letters SET State='Sending', Raw=$raw WHERE Id=$id AND State='Approved'", ("$raw", raw), ("$id", id)) > 0;
 
-    /// <summary>It's out. The task is done, and so is the letter it answered. If it went by a mandate, the owner gets it on the desk to look at.</summary>
+    /// <summary>
+    /// It's out. The task is done, and so is the letter it answered. If it went by a mandate, the owner gets it on the desk to look at.
+    /// </summary>
     public void SetSent(ApprovedLetter letter, string mailId) => _db.InTransaction(s =>
     {
         s.Exec("UPDATE Letters SET State='Sent', MailId=$mail WHERE Id=$id AND State='Sending'", ("$mail", mailId), ("$id", letter.Id));
-        s.Exec("UPDATE Registry SET Status='Closed', At=$now, ClosedAt=$now WHERE Id=(SELECT RegistryId FROM Letters WHERE Id=$id)", ("$now", DateTime.UtcNow), ("$id", letter.Id));
+        s.Exec("UPDATE Registry SET Status='Closed', At=$now, ClosedAt=$now WHERE Id=(SELECT RegistryId FROM Letters WHERE Id=$id)",
+            ("$now", DateTime.UtcNow), ("$id", letter.Id));
         WorkStore.CloseSent(s, letter.WorkItemId, letter.AnswerTo);
-        if (letter.MandateId == null) WorkStore.Tell(s, "sent:" + letter.Id, string.Format(Texts.LetterSent, letter.Subject, letter.To));
-        else
-        {
-            string _no = s.Query("SELECT r.No FROM Registry r JOIN Letters l ON l.RegistryId=r.Id WHERE l.Id=$id", r => r.GetString(0), ("$id", letter.Id)).Single();
-            WorkItem _seen = WorkStore.Show(s, new NewWork(string.Format(Texts.MandateSentTitle, letter.Subject), string.Format(Texts.MandateSentFacts, _no) + (letter.AnswerTo == null ? "" : "\n" + string.Format(Texts.AnswerTo, letter.AnswerTo)), "mandate", letter.Id.ToString()) { Assignee = Staff.Adam },
-                Staff.Szintia, string.Format(Texts.MandateSentText, letter.To, letter.Subject, letter.Body));
-            WorkStore.Tell(s, "sent:" + letter.Id, string.Format(Texts.MandateSent, letter.Subject, letter.To, _seen.Id));
-        }
+
+        string _word = string.Format(Texts.LetterSent, letter.Subject, letter.To);
+        if (letter.MandateId != null) _word = string.Format(Texts.MandateSent, letter.Subject, letter.To, _showSent(s, letter).Id);
+        WorkStore.Tell(s, "sent:" + letter.Id, _word);
         return true;
     });
+
+    private static WorkItem _showSent(DbSession s, ApprovedLetter letter)
+    {
+        string _no = s.Query("SELECT r.No FROM Registry r JOIN Letters l ON l.RegistryId=r.Id WHERE l.Id=$id", r => r.GetString(0), ("$id", letter.Id)).Single();
+        string _facts = string.Format(Texts.MandateSentFacts, _no);
+        if (letter.AnswerTo != null) _facts += "\n" + string.Format(Texts.AnswerTo, letter.AnswerTo);
+        NewWork _notice = new NewWork(string.Format(Texts.MandateSentTitle, letter.Subject), _facts, "mandate", letter.Id.ToString()) { Assignee = Staff.Adam };
+        return WorkStore.Show(s, _notice, Staff.Szintia, string.Format(Texts.MandateSentText, letter.To, letter.Subject, letter.Body));
+    }
 
     /// <summary>Back to the owner. It never goes out again without a new approval.</summary>
     public void SetFailed(ApprovedLetter letter, string error) => _db.InTransaction(s =>
     {
         s.Exec("UPDATE Letters SET State='Failed', Error=$error WHERE Id=$id AND State IN ('Approved', 'Sending')", ("$error", error), ("$id", letter.Id));
-        WorkStore.Tell(s, $"unsent:{letter.Id}:{letter.ApprovedAt:yyyyMMddHHmmss}", string.Format(Texts.LetterNotSent, letter.Subject, letter.WorkItemId, error));
+        string _word = string.Format(Texts.LetterNotSent, letter.Subject, letter.WorkItemId, error);
+        WorkStore.Tell(s, $"unsent:{letter.Id}:{letter.ApprovedAt:yyyyMMddHHmmss}", _word);
         return true;
     });
 
@@ -159,12 +210,20 @@ public class LetterDesk
 
     /// <summary>Gmail's id of the letter to answer, if it came to this account.</summary>
     public string? MailIdOf(string? no, string account)
-        => _db.Query("SELECT MailId FROM Registry WHERE No=$no AND Type='Mail' AND Account=$account", r => r.GetString(0), ("$no", no), ("$account", account)).FirstOrDefault();
+        => _db.Query("SELECT MailId FROM Registry WHERE No=$no AND Type='Mail' AND Account=$account", r => r.GetString(0),
+            ("$no", no), ("$account", account)).FirstOrDefault();
 
-    private Document? _letter(string? no) => no != null && _registry.Read(no) is { Entry: { Type: DocumentType.Mail } } _found ? _found : null;
+    private Document? _letter(string? no)
+    {
+        Document? _found = no == null ? null : _registry.Read(no);
+        return _found?.Entry.Type == DocumentType.Mail ? _found : null;
+    }
 
     private static string _answerAddress(RegistryEntry letter)
-        => (File.Exists(letter.Path) ? LetterText.AnswerAddress(File.ReadAllBytes(letter.Path)) : null) ?? letter.Address;
+    {
+        if (!File.Exists(letter.Path)) return letter.Address;
+        return LetterText.AnswerAddress(File.ReadAllBytes(letter.Path)) ?? letter.Address;
+    }
 
     private static void _put(DbSession s, long workId, string to, string subject, string body, string missing, string? answerTo, string? held = null)
     {
@@ -176,6 +235,15 @@ public class LetterDesk
         WorkStore.RemindOfApproval(s, workId);
     }
 
-    private static OutgoingLetter _read(SqliteDataReader r) => new OutgoingLetter(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4),
-        r.IsDBNull(5) ? null : r.GetString(5), Enum.Parse<LetterState>(r.GetString(6)), r.IsDBNull(7) ? null : r.GetString(7), r.IsDBNull(8) ? null : r.GetString(8), r.IsDBNull(9) ? null : r.GetString(9));
+    private static OutgoingLetter _read(SqliteDataReader r) => new OutgoingLetter(
+        r.GetInt64(0),
+        r.GetString(1),
+        r.GetString(2),
+        r.GetString(3),
+        r.GetString(4),
+        r.IsDBNull(5) ? null : r.GetString(5),
+        Enum.Parse<LetterState>(r.GetString(6)),
+        r.IsDBNull(7) ? null : r.GetString(7),
+        r.IsDBNull(8) ? null : r.GetString(8),
+        r.IsDBNull(9) ? null : r.GetString(9));
 }

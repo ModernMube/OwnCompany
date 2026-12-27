@@ -29,7 +29,6 @@ public class CompanyClient : IDisposable
         _http = new HttpClient(_handler);
         _http.BaseAddress = new Uri("http://worker");
         _http.Timeout = TimeSpan.FromSeconds(10);
-        //Big files and the NAS take their time
         _patient = new HttpClient(_handler, false);
         _patient.BaseAddress = _http.BaseAddress;
         _patient.Timeout = TimeSpan.FromMinutes(10);
@@ -111,10 +110,15 @@ public class CompanyClient : IDisposable
     public async Task ForgetNas() => (await _http.PostAsync("/setup/nas/forget", null)).EnsureSuccessStatusCode();
 
     /// <summary>Newest first. Search looks into the documents too, null means any.</summary>
-    public async Task<List<RegistryEntry>> Registry(string search, LetterKind? kind = null, DocumentType? type = null, DocumentStatus? status = null, DocumentDirection? direction = null)
+    public async Task<List<RegistryEntry>> Registry(string search, LetterKind? kind = null, DocumentType? type = null,
+        DocumentStatus? status = null, DocumentDirection? direction = null)
     {
-        string _filter = string.Concat(new (string name, object? value)[] { ("kind", kind), ("type", type), ("status", status), ("direction", direction) }.Where(f => f.value != null).Select(f => $"&{f.name}={f.value}"));
-        return (await _http.GetFromJsonAsync<List<RegistryEntry>>($"/registry?search={Uri.EscapeDataString(search)}{_filter}"))!;
+        string _url = "/registry?search=" + Uri.EscapeDataString(search);
+        if (kind != null) _url += "&kind=" + kind;
+        if (type != null) _url += "&type=" + type;
+        if (status != null) _url += "&status=" + status;
+        if (direction != null) _url += "&direction=" + direction;
+        return (await _http.GetFromJsonAsync<List<RegistryEntry>>(_url))!;
     }
 
     public async Task<Document?> Document(long id)
@@ -124,11 +128,17 @@ public class CompanyClient : IDisposable
     }
 
     public async Task<TakenFile> HandIn(string name, Stream content)
-        => (await (await _patient.PostAsync($"/registry/files?name={Uri.EscapeDataString(name)}", new StreamContent(content))).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<TakenFile>())!;
+    {
+        HttpResponseMessage _response = await _patient.PostAsync("/registry/files?name=" + Uri.EscapeDataString(name), new StreamContent(content));
+        return (await _response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<TakenFile>())!;
+    }
 
     /// <summary>Gets a copy into today's folder, from the NAS if it's there.</summary>
     public async Task<FetchedCopy> Fetch(long id)
-        => (await (await _patient.PostAsync($"/registry/{id}/fetch", null)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<FetchedCopy>())!;
+    {
+        HttpResponseMessage _response = await _patient.PostAsync($"/registry/{id}/fetch", null);
+        return (await _response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<FetchedCopy>())!;
+    }
 
     public async Task GiveTask(long id, DocumentTask task) => (await _http.PostAsJsonAsync($"/registry/{id}/task", task)).EnsureSuccessStatusCode();
 

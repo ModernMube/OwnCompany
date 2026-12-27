@@ -1,5 +1,6 @@
 namespace OwnCompany.Core;
 
+/// <summary>Came to us or was made here.</summary>
 public enum DocumentDirection { In, Out }
 
 /// <summary>A mail is one document together with its attachments.</summary>
@@ -39,6 +40,7 @@ public record RegistryEntry(
 /// <summary>The entry together with what's in it, as plain text. Empty for a file we can't read.</summary>
 public record Document(RegistryEntry Entry, string Text);
 
+/// <summary>The owner sorts a letter by hand.</summary>
 public record LetterKindEdit(LetterKind Kind);
 
 /// <summary>What the owner wants done with a document. The key keeps a repeated click from making two tasks.</summary>

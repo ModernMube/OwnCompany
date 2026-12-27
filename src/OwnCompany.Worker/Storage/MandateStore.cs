@@ -30,7 +30,9 @@ public class MandateStore
     /// <summary>The one in force, null if Szintia can't send anything.</summary>
     public Mandate? Current => _db.InTransaction(_current);
 
-    /// <summary>Takes the place of the one before. With sentAt (when the owner wrote it on Telegram) a later revoke wins, whichever we got to first.</summary>
+    /// <summary>
+    /// Takes the place of the one before. With sentAt (when the owner wrote it on Telegram) a later revoke wins, whichever we got to first.
+    /// </summary>
     public Mandate Give(MandateEdit edit, DateTime? sentAt = null)
     {
         if (edit.Days is < 1 or > LongestDays) throw new MandateRefusedException(string.Format(Texts.MandateDays, LongestDays));
@@ -38,16 +40,19 @@ public class MandateStore
         string _partners = "";
         if (edit.Partners.Trim() != "")
         {
-            List<MimeKit.MailboxAddress> _all = LetterText.Recipients(edit.Partners.ReplaceLineEndings(",").Trim(' ', ',', ';')) ?? throw new MandateRefusedException(Texts.MandateBadPartner);
+            List<MimeKit.MailboxAddress>? _all = LetterText.Recipients(edit.Partners.ReplaceLineEndings(",").Trim(' ', ',', ';'));
+            if (_all == null) throw new MandateRefusedException(Texts.MandateBadPartner);
             _partners = string.Join(", ", _all.Select(a => a.Address.ToLowerInvariant()).Distinct());
         }
         return _db.InTransaction(s =>
         {
-            if (sentAt != null && s.Count("SELECT COUNT(*) FROM MandateStops WHERE At > $sent", ("$sent", sentAt)) > 0) throw new MandateRefusedException(Texts.MandateStopped);
+            if (sentAt != null && s.Count("SELECT COUNT(*) FROM MandateStops WHERE At > $sent", ("$sent", sentAt)) > 0)
+                throw new MandateRefusedException(Texts.MandateStopped);
             DateTime _now = DateTime.UtcNow;
             _end(s, _now);
             s.Exec("INSERT INTO Mandates(Scope, Partners, DailyLimit, GivenAt, ExpiresAt) VALUES($scope, $partners, $limit, $now, $end)",
-                ("$scope", edit.Scope), ("$partners", _partners), ("$limit", edit.DailyLimit), ("$now", _now), ("$end", (sentAt ?? _now).AddDays(edit.Days)));
+                ("$scope", edit.Scope), ("$partners", _partners), ("$limit", edit.DailyLimit), ("$now", _now),
+                ("$end", (sentAt ?? _now).AddDays(edit.Days)));
             return _current(s) ?? throw new MandateRefusedException(Texts.MandateOver);
         });
     }
@@ -63,7 +68,7 @@ public class MandateStore
 
     /// <summary>
     /// Can this draft go without the owner? Gives the mandate it goes by, or why it has to wait. Both are null if there's no mandate at all.
-    /// asked is the letter it answers.
+    /// asked is the letter it answers. Once the owner has had it in hand, they want to see what became of it.
     /// </summary>
     internal (long? mandate, string? reason) Judge(DbSession s, WorkItem item, LetterEdit letter, string missing, RegistryEntry? asked, bool wasOnDesk)
     {
@@ -72,12 +77,13 @@ public class MandateStore
         if (_to?.Count != 1) return (null, Texts.HeldRecipient);
         string _address = _to[0].Address.ToLowerInvariant();
 
-        //Once the owner has had it in hand, they want to see what became of it
         if (wasOnDesk || item.SourceType == "mandate") return (null, Texts.HeldSeen);
         if (_mandate.Scope == MandateScope.Replies && asked == null) return (null, Texts.HeldNotReply);
         if (asked != null && !asked.Address.Equals(_address, StringComparison.OrdinalIgnoreCase)) return (null, Texts.HeldOtherAddress);
-        if (!(_mandate.Partners.Count == 0 ? _isKnown(s, _address) : _mandate.Partners.Contains(_address))) return (null, Texts.HeldPartner);
-        if (s.Count("SELECT COUNT(*) FROM Letters WHERE State<>'Draft' AND (WorkItemId=$id OR AnswerTo=$no)", ("$id", item.Id), ("$no", asked?.No)) > 0) return (null, Texts.HeldAnswered);
+        bool _isPartner = _mandate.Partners.Count == 0 ? _isKnown(s, _address) : _mandate.Partners.Contains(_address);
+        if (!_isPartner) return (null, Texts.HeldPartner);
+        long _before = s.Count("SELECT COUNT(*) FROM Letters WHERE State<>'Draft' AND (WorkItemId=$id OR AnswerTo=$no)", ("$id", item.Id), ("$no", asked?.No));
+        if (_before > 0) return (null, Texts.HeldAnswered);
         if (missing != "" || letter.Subject == "" || letter.Body == "" || LetterText.Gaps(letter.Body).Count > 0) return (null, Texts.HeldGaps);
         if (SecretText.IsIn(letter.Subject + "\n" + letter.Body)) return (null, Texts.HeldSecret);
         if (_mandate.SentToday >= _mandate.DailyLimit) return (null, Texts.HeldLimit);
@@ -86,7 +92,10 @@ public class MandateStore
 
     /// <summary>Only what the owner sent themself counts, a mandate can't make new friends.</summary>
     private static bool _isKnown(DbSession s, string address)
-        => s.Count("SELECT COUNT(*) FROM Letters l JOIN Registry r ON r.Id=l.RegistryId WHERE l.State='Sent' AND l.MandateId IS NULL AND instr(', ' || r.Address || ',', ', ' || $address || ',') > 0", ("$address", address)) > 0;
+        => s.Count("""
+            SELECT COUNT(*) FROM Letters l JOIN Registry r ON r.Id=l.RegistryId
+            WHERE l.State='Sent' AND l.MandateId IS NULL AND instr(', ' || r.Address || ',', ', ' || $address || ',') > 0
+            """, ("$address", address)) > 0;
 
     private Mandate? _current(DbSession s)
     {

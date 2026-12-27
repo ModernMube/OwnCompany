@@ -51,6 +51,7 @@ public class FakeNas : IDisposable
         }
     }
 
+    /// <summary>Lets us choose the port, the server keeps that to itself.</summary>
     private class PortServer : SMBServer
     {
         public PortServer(SMBShareCollection shares, GSSProvider security) : base(shares, security) { }
@@ -58,6 +59,7 @@ public class FakeNas : IDisposable
         public void Listen(int port) => Start(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, port, false, true, true, null);
     }
 
+    /// <summary>A folder of ours, the way the server wants to see a disk.</summary>
     private class FolderSystem : FileSystem
     {
         private readonly FakeNas _nas;
@@ -111,9 +113,13 @@ public class FakeNas : IDisposable
         private string _real(string path) => System.IO.Path.Combine(_nas.Folder, path.Trim('\\').Replace('\\', '/'));
 
         private static FileSystemEntry _entry(FileSystemInfo info, string path)
-            => new FileSystemEntry(path, info.Name, info is DirectoryInfo, info is FileInfo _file ? (ulong)_file.Length : 0, info.CreationTime, info.LastWriteTime, info.LastAccessTime, false, false, false);
+        {
+            ulong _size = info is FileInfo _file ? (ulong)_file.Length : 0;
+            return new FileSystemEntry(path, info.Name, info is DirectoryInfo, _size, info.CreationTime, info.LastWriteTime, info.LastAccessTime, false, false, false);
+        }
     }
 
+    /// <summary>Takes everything and writes zeros.</summary>
     private class BrokenStream : Stream
     {
         private readonly Stream _inner;

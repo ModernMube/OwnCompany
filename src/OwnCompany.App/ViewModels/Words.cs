@@ -137,8 +137,12 @@ public static class Words
 
     /// <summary>What Szintia may send without asking, in one sentence.</summary>
     public static string Mandate(Mandate mandate)
-        => $"{Name(Staff.Szintia)} jóváhagyás nélkül is küldhet {(mandate.Scope == MandateScope.Replies ? "válaszlevelet" : "levelet")} {(mandate.Partners.Count == 0 ? "azoknak, akiknek innen már írtál" : "ezekre a címekre: " + string.Join(", ", mandate.Partners))}. "
+    {
+        string _what = mandate.Scope == MandateScope.Replies ? "válaszlevelet" : "levelet";
+        string _whom = mandate.Partners.Count == 0 ? "azoknak, akiknek innen már írtál" : "ezekre a címekre: " + string.Join(", ", mandate.Partners);
+        return $"{Name(Staff.Szintia)} jóváhagyás nélkül is küldhet {_what} {_whom}. "
             + $"Ma eddig {mandate.SentToday} ment ki, naponta legfeljebb {mandate.DailyLimit} mehet. Lejár: {When(mandate.ExpiresAt)}.";
+    }
 
     public static string Repeat(string? schedule) => schedule switch
     {
@@ -150,7 +154,11 @@ public static class Words
     };
 
     public static string Money(decimal? amount, string currency)
-        => amount == null ? "összeg nélkül" : amount.Value.ToString(amount == decimal.Truncate(amount.Value) ? "N0" : "N2", _hungarian) + " " + (currency == "HUF" ? "Ft" : currency);
+    {
+        if (amount == null) return "összeg nélkül";
+        string _format = amount == decimal.Truncate(amount.Value) ? "N0" : "N2";
+        return amount.Value.ToString(_format, _hungarian) + " " + (currency == "HUF" ? "Ft" : currency);
+    }
 
     public static string Day(DateOnly? day) => day?.ToString("yyyy.MM.dd.", CultureInfo.InvariantCulture) ?? "-";
 

@@ -13,13 +13,18 @@ public static class LetterText
     {
         if (to.Any(char.IsControl) || !InternetAddressList.TryParse(to.Replace(';', ','), out InternetAddressList? _list) || _list.Count == 0) return null;
         List<MailboxAddress> _all = _list.OfType<MailboxAddress>().ToList();
-        return _all.Count == _list.Count && _all.All(a => Regex.IsMatch(a.Address, @"^[^@\s]+@[^@\s]+\.[^@\s.]+\z") && MailAddress.TryCreate(a.Address, out _)) ? _all : null;
+        return _all.Count == _list.Count && _all.All(a => _isGood(a.Address)) ? _all : null;
     }
+
+    private static bool _isGood(string address) => Regex.IsMatch(address, @"^[^@\s]+@[^@\s]+\.[^@\s.]+\z") && MailAddress.TryCreate(address, out _);
 
     /// <summary>Every address written somewhere in a text.</summary>
     public static IEnumerable<string> AddressesIn(string text) => Regex.Matches(text, @"[\w.%+-]+@[\w-]+(\.[\w-]+)+").Select(m => m.Value.ToLowerInvariant());
 
-    /// <summary>Veronika lists what she couldn't know in a last line. That's for the owner, it can't stay in the letter. Neither can a subject line on the top.</summary>
+    /// <summary>
+    /// Veronika lists what she couldn't know in a last line. That's for the owner, it can't stay in the letter. Neither can a subject line
+    /// on the top.
+    /// </summary>
     public static (string body, string missing) Split(string text)
     {
         text = Regex.Replace(text, @"\A\s*[*_]*(Tárgy|Subject):[^\n]*\n", "", RegexOptions.IgnoreCase);
@@ -33,11 +38,16 @@ public static class LetterText
     /// <summary>A sent letter without what it quotes from the one it answers or forwards.</summary>
     public static string OwnWords(string text)
     {
-        Match _quoted = Regex.Match(text, @"^(>.*|-{2,} ?(Original Message|Eredeti üzenet|Forwarded message|Továbbított).*|.*\b(ezt írta|írta|wrote).{0,60}:\s*|(From|Feladó): .*)$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+        const string _start = @"^(>.*|-{2,} ?(Original Message|Eredeti üzenet|Forwarded message|Továbbított).*|.*\b(ezt írta|írta|wrote).{0,60}:\s*|(From|Feladó): .*)$";
+        Match _quoted = Regex.Match(text, _start, RegexOptions.Multiline | RegexOptions.IgnoreCase);
         return (_quoted.Success ? text[.._quoted.Index] : text).Trim();
     }
 
-    public static string AnswerSubject(string subject) => subject == Texts.NoSubject ? "Re:" : Regex.IsMatch(subject, @"^\s*re:", RegexOptions.IgnoreCase) ? subject : "Re: " + subject;
+    public static string AnswerSubject(string subject)
+    {
+        if (subject == Texts.NoSubject) return "Re:";
+        return Regex.IsMatch(subject, @"^\s*re:", RegexOptions.IgnoreCase) ? subject : "Re: " + subject;
+    }
 
     /// <summary>Where the sender wants the answer, that isn't always where the letter came from. Null if the letter doesn't say.</summary>
     public static string? AnswerAddress(byte[] raw)
@@ -52,7 +62,10 @@ public static class LetterText
         }
     }
 
-    /// <summary>The whole mail. The last two are from the letter it answers, so it gets into the same conversation.</summary>
+    /// <summary>
+    /// The whole mail. The last two are from the letter it answers, so it gets into the same conversation. We make the message id
+    /// ourselves, by default the name of this machine would be in it.
+    /// </summary>
     public static byte[] Write(string from, string to, string subject, string body, string? messageId, string? references)
     {
         using (MimeMessage _mail = new MimeMessage())
@@ -61,7 +74,6 @@ public static class LetterText
             _mail.From.Add(new MailboxAddress("", from));
             _mail.To.AddRange(Recipients(to)!);
             _mail.Subject = subject;
-            //By default the name of this machine would be in it
             _mail.MessageId = MimeUtils.GenerateMessageId(from.Split('@')[1]);
             _mail.Body = new TextPart("plain") { Text = body };
             if (messageId != null)
@@ -77,11 +89,15 @@ public static class LetterText
     /// <summary>Gmail gives every letter a new Message-ID, so what tells is who it went to and what's in it.</summary>
     public static bool IsSame(byte[] one, byte[] other)
     {
-        using (MimeMessage _a = MimeMessage.Load(new MemoryStream(one)))
-        using (MimeMessage _b = MimeMessage.Load(new MemoryStream(other)))
-        {
-            string _to(MimeMessage mail) => string.Join(",", mail.To.Mailboxes.Select(m => m.Address.ToLowerInvariant()).Order());
-            return _to(_a) == _to(_b) && MailText.Parse(one) is var _first && MailText.Parse(other) is var _second && _first.Subject == _second.Subject && _first.Text == _second.Text;
-        }
+        if (_whom(one) != _whom(other)) return false;
+        ParsedMail _first = MailText.Parse(one);
+        ParsedMail _second = MailText.Parse(other);
+        return _first.Subject == _second.Subject && _first.Text == _second.Text;
+    }
+
+    private static string _whom(byte[] raw)
+    {
+        using (MimeMessage _mail = MimeMessage.Load(new MemoryStream(raw)))
+            return string.Join(",", _mail.To.Mailboxes.Select(m => m.Address.ToLowerInvariant()).Order());
     }
 }

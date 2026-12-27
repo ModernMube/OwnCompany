@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using MimeKit;
 using MimeKit.Text;
 
@@ -49,15 +50,15 @@ public static class MailText
     /// <summary>Newsletters are full of empty lines and invisible filler.</summary>
     private static string _tidy(string text)
     {
-        IEnumerable<string> _lines = text.ReplaceLineEndings("\n").Split('\n')
-            .Select(l => string.Join(' ', string.Concat(l.Where(c => c is not ('\u200b' or '\u200c' or '\u200d' or '\u034f' or '\u00ad' or '\ufeff'))).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+        string _visible = Regex.Replace(text.ReplaceLineEndings("\n"), "[\u200b\u200c\u200d\u034f\u00ad\ufeff]", "");
         StringBuilder _text = new StringBuilder();
         bool _wasEmpty = true;
-        foreach (string _line in _lines)
+        foreach (string _raw in _visible.Split('\n'))
         {
-            if (_line == "" && _wasEmpty) continue;
-            _text.Append(_line).Append('\n');
-            _wasEmpty = _line == "";
+            string _clean = _line(_raw);
+            if (_clean == "" && _wasEmpty) continue;
+            _text.Append(_clean).Append('\n');
+            _wasEmpty = _clean == "";
         }
         return _text.ToString().Trim();
     }

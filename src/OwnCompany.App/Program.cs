@@ -2,6 +2,7 @@ using Avalonia;
 
 namespace OwnCompany.App;
 
+/// <summary>Where the app starts. BuildAvaloniaApp is there for the designer too.</summary>
 internal static class Program
 {
     [STAThread]

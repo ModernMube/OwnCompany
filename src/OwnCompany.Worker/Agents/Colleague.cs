@@ -25,11 +25,13 @@ public class Colleague : Desk
         => Tools.Runner.Run(_who.Id, item.Id, new List<Storage.ChatLine>(), Describe(item), new AgentTool[0], item.IsCareful, token);
 
     protected string Describe(WorkItem item)
-        => $"[now {Tools.Time.Show(DateTime.UtcNow)}, due {Tools.Time.Show(item.DueAt)}]\nTask #{item.Id}: {item.Title}\n\n{item.Details}{Tools.Registry.Quote(item.RegistryNo)}";
+        => $"[now {Tools.Time.Show(DateTime.UtcNow)}, due {Tools.Time.Show(item.DueAt)}]\nTask #{item.Id}: {item.Title}\n\n{item.Details}"
+            + Tools.Registry.Quote(item.RegistryNo);
 
     private async Task _writeGuide(WorkItem item, CancellationToken token)
     {
-        string _guide = await Tools.Runner.Run(_who.Id, item.Id, new List<Storage.ChatLine>(), await Tools.Styles.Request(item, token), new AgentTool[0], item.IsCareful, token);
+        string _request = await Tools.Styles.Request(item, token);
+        string _guide = await Tools.Runner.Run(_who.Id, item.Id, new List<Storage.ChatLine>(), _request, new AgentTool[0], item.IsCareful, token);
         Tools.Memory.CheckGuide(_who.Id, _guide);
         if (Tools.Work.ToOffice(item.Id, OfficeItemKind.Result, _who.Id, _guide)) Tools.Audit.Write(_who.Id, "guide_written", item.Id, "");
     }

@@ -27,7 +27,8 @@ public class WorkStore
 {
     private const int _maxDepth = 3;
     private const int _approvalHours = 72;
-    private const string _columns = "Id, ParentId, Title, Details, SourceType, SourceRef, Assignee, Status, OfficeKind, Created, DueAt, Schedule, RegistryNo, Attempts, StartAt, Urgent, Postponed, Careful, Project";
+    private const string _columns = "Id, ParentId, Title, Details, SourceType, SourceRef, Assignee, Status, OfficeKind, Created, DueAt, Schedule, "
+        + "RegistryNo, Attempts, StartAt, Urgent, Postponed, Careful, Project";
     private const string _open = "Status NOT IN ('Closed', 'Rejected')";
     private const string _queued = "CASE WHEN Assignee IN ('adam', 'szintia') THEN 'New' ELSE 'Assigned' END";
     private const string _canWait = "Urgent=0 AND Assignee<>'szintia' AND (DueAt IS NULL OR DueAt >= $dueBy)";
@@ -108,7 +109,18 @@ public class WorkStore
             if (_get(s, item.Id)?.Status != WorkStatus.InProgress) return false;
             long _count = s.Count("SELECT COUNT(*) FROM WorkItems WHERE ParentId=$id", ("$id", item.Id));
             foreach (NewWork _part in subtasks)
-                _add(s, _part with { SourceType = "agent", SourceRef = $"{item.Id}:{_count++}", ParentId = item.Id, Status = WorkStatus.Assigned, IsUrgent = item.IsUrgent, RegistryNo = _part.RegistryNo ?? item.RegistryNo });
+            {
+                _add(s, _part with
+                {
+                    SourceType = "agent",
+                    SourceRef = $"{item.Id}:{_count}",
+                    ParentId = item.Id,
+                    Status = WorkStatus.Assigned,
+                    IsUrgent = item.IsUrgent,
+                    RegistryNo = _part.RegistryNo ?? item.RegistryNo,
+                });
+                _count++;
+            }
             return true;
         });
 
@@ -136,13 +148,16 @@ public class WorkStore
     public bool ToOffice(long id, OfficeItemKind kind, string author, string text)
         => _db.InTransaction(s => _toOffice(s, id, kind, author, text));
 
-    internal static bool ToOfficeIn(DbSession s, long id, OfficeItemKind kind, string author, string text, bool isQuiet = false) => _toOffice(s, id, kind, author, text, isQuiet);
+    internal static bool ToOfficeIn(DbSession s, long id, OfficeItemKind kind, string author, string text, bool isQuiet = false)
+        => _toOffice(s, id, kind, author, text, isQuiet);
 
     /// <summary>The letter went out. If the one it answers is still waiting on the desk as another task, that's done too.</summary>
     internal static void CloseSent(DbSession s, long id, string? answered)
     {
         if (_leave(s, id, WorkStatus.InOffice, WorkStatus.Closed)) _dropReminder(s, id);
-        foreach (long _other in s.Query("SELECT w.Id FROM WorkItems w JOIN Registry r ON r.WorkItemId=w.Id WHERE r.No=$no AND w.Status='InOffice'", r => r.GetInt64(0), ("$no", answered)))
+        List<long> _others = s.Query("SELECT w.Id FROM WorkItems w JOIN Registry r ON r.WorkItemId=w.Id WHERE r.No=$no AND w.Status='InOffice'",
+            r => r.GetInt64(0), ("$no", answered));
+        foreach (long _other in _others)
         {
             if (_leave(s, _other, WorkStatus.InOffice, WorkStatus.Closed)) _dropReminder(s, _other);
         }
@@ -153,7 +168,8 @@ public class WorkStore
     {
         _dropAsking(s, id);
         DateTime _when = DateTime.UtcNow.AddHours(_approvalHours);
-        _add(s, new NewWork(string.Format(Texts.ApprovalWaits, _get(s, id)!.Title, id), "", "reminder", $"ask:{id}:{_when:yyyyMMddHHmmssfff}") { Status = WorkStatus.Scheduled, DueAt = _when });
+        string _text = string.Format(Texts.ApprovalWaits, _get(s, id)!.Title, id);
+        _add(s, new NewWork(_text, "", "reminder", $"ask:{id}:{_when:yyyyMMddHHmmssfff}") { Status = WorkStatus.Scheduled, DueAt = _when });
     }
 
     /// <summary>Goes through Registry.Accept, an accepted result is a document too.</summary>
@@ -173,7 +189,8 @@ public class WorkStore
     /// <summary>What to do with a changed copy is for the program to carry out, there's nobody to answer.</summary>
     internal static bool AnswerIn(DbSession s, long id, string text)
     {
-        if (s.Exec("UPDATE WorkItems SET Status='New', OfficeKind=NULL, Attempts=0 WHERE Id=$id AND Status='InOffice' AND SourceType<>'copy'", ("$id", id)) == 0) return false;
+        int _count = s.Exec("UPDATE WorkItems SET Status='New', OfficeKind=NULL, Attempts=0 WHERE Id=$id AND Status='InOffice' AND SourceType<>'copy'", ("$id", id));
+        if (_count == 0) return false;
         _dropAsking(s, id);
         _note(s, id, Staff.Owner, text);
         return true;
@@ -198,11 +215,12 @@ public class WorkStore
 
     internal static bool EditIn(DbSession s, long id, WorkEdit edit)
     {
-        if (s.Exec("""
+        int _count = s.Exec("""
             UPDATE WorkItems SET Title=$title, Details=$details, DueAt=$due,
                 StartAt=CASE WHEN Status='Scheduled' THEN COALESCE($start, StartAt) ELSE StartAt END
             WHERE Id=$id AND Status IN ('New', 'Assigned', 'Scheduled', 'InOffice')
-            """, ("$title", edit.Title), ("$details", edit.Details), ("$due", edit.DueAt), ("$start", edit.StartAt), ("$id", id)) == 0) return false;
+            """, ("$title", edit.Title), ("$details", edit.Details), ("$due", edit.DueAt), ("$start", edit.StartAt), ("$id", id));
+        if (_count == 0) return false;
         s.Exec($"""
             WITH RECURSIVE Up(Id, ParentId) AS (
                 SELECT Id, ParentId FROM WorkItems WHERE Id=$id
@@ -235,9 +253,15 @@ public class WorkStore
         {
             if (next == null)
                 return s.Exec($"UPDATE WorkItems SET Status={_queued}, Postponed=0 WHERE Id=$id AND Status='Scheduled'", ("$id", item.Id)) > 0;
-            if (s.Exec("UPDATE WorkItems SET StartAt=$next WHERE Id=$id AND Status='Scheduled' AND StartAt=$old",
-                ("$next", next), ("$id", item.Id), ("$old", item.StartAt)) == 0) return false;
-            _add(s, new NewWork(item.Title, item.Details, "schedule", $"{item.Id}:{item.StartAt:O}") { Assignee = item.Assignee, IsUrgent = item.IsUrgent, IsCareful = item.IsCareful });
+            int _count = s.Exec("UPDATE WorkItems SET StartAt=$next WHERE Id=$id AND Status='Scheduled' AND StartAt=$old",
+                ("$next", next), ("$id", item.Id), ("$old", item.StartAt));
+            if (_count == 0) return false;
+            _add(s, new NewWork(item.Title, item.Details, "schedule", $"{item.Id}:{item.StartAt:O}")
+            {
+                Assignee = item.Assignee,
+                IsUrgent = item.IsUrgent,
+                IsCareful = item.IsCareful,
+            });
             return true;
         });
 
@@ -248,15 +272,17 @@ public class WorkStore
     internal static WorkItem OpenDocument(DbSession s, RegistryEntry document, string sourceRef)
     {
         bool _isMail = document.Type == DocumentType.Mail;
+        string _title = (_isMail ? "Levél: " : "Dokumentum: ") + document.Subject;
         string _from = document.Partner + (_isMail ? $" <{document.Address}>" : "");
-        WorkItem _item = _add(s, new NewWork((_isMail ? "Levél: " : "Dokumentum: ") + document.Subject, $"{_from}\nIktatószám: {document.No}", _isMail ? "gmail" : "file", sourceRef)
+        WorkItem _item = _add(s, new NewWork(_title, $"{_from}\nIktatószám: {document.No}", _isMail ? "gmail" : "file", sourceRef)
         {
             Assignee = Staff.Adam,
             Status = WorkStatus.InOffice,
             RegistryNo = document.No,
         });
         s.Exec("UPDATE WorkItems SET Status='InOffice', OfficeKind='Question', DueAt=$due WHERE Id=$id", ("$due", document.DueAt), ("$id", _item.Id));
-        if (document.Summary != "" && s.Count("SELECT COUNT(*) FROM Notes WHERE WorkItemId=$id", ("$id", _item.Id)) == 0) _note(s, _item.Id, Staff.Brigi, document.Summary);
+        bool _isBlank = s.Count("SELECT COUNT(*) FROM Notes WHERE WorkItemId=$id", ("$id", _item.Id)) == 0;
+        if (_isBlank && document.Summary != "") _note(s, _item.Id, Staff.Brigi, document.Summary);
         _item = _get(s, _item.Id)!;
         _remind(s, _item);
         return _item;
@@ -332,16 +358,24 @@ public class WorkStore
 
     internal static void DropReminders(DbSession s, string sourceRef) => _dropByRef(s, sourceRef);
 
-    /// <summary>An invoice goes to Zsuzsa. If she had it before, she looks at it again, what's in her books already won't get in twice.</summary>
+    /// <summary>
+    /// An invoice goes to Zsuzsa. If she had it before, she looks at it again, what's in her books already won't get in twice.
+    /// </summary>
     internal static void HandInvoice(DbSession s, RegistryEntry document)
     {
-        WorkItem _item = _add(s, new NewWork(string.Format(Texts.RecordInvoice, document.Subject), "", "invoice", document.No) { Assignee = Staff.Zsuzsa, Status = WorkStatus.Assigned, RegistryNo = document.No });
+        WorkItem _item = _add(s, new NewWork(string.Format(Texts.RecordInvoice, document.Subject), "", "invoice", document.No)
+        {
+            Assignee = Staff.Zsuzsa,
+            Status = WorkStatus.Assigned,
+            RegistryNo = document.No,
+        });
         s.Exec("UPDATE WorkItems SET Status='Assigned', Attempts=0 WHERE Id=$id AND Status IN ('Closed', 'Rejected')", ("$id", _item.Id));
     }
 
     /// <summary>It isn't an invoice after all.</summary>
     internal static void TakeBackInvoice(DbSession s, string registryNo)
-        => s.Exec($"UPDATE WorkItems SET Status='Rejected', OfficeKind=NULL WHERE SourceType='invoice' AND SourceRef=$no AND {_open}", ("$no", registryNo));
+        => s.Exec($"UPDATE WorkItems SET Status='Rejected', OfficeKind=NULL WHERE SourceType='invoice' AND SourceRef=$no AND {_open}",
+            ("$no", registryNo));
 
     private static void _dropReminder(DbSession s, long id)
     {
@@ -366,7 +400,8 @@ public class WorkStore
             """,
             ("$parent", work.ParentId), ("$title", work.Title), ("$details", work.Details), ("$type", work.SourceType),
             ("$ref", work.SourceRef), ("$assignee", work.Assignee), ("$status", work.Status), ("$created", work.Created),
-            ("$due", work.DueAt), ("$start", work.StartAt), ("$schedule", work.Schedule), ("$urgent", work.IsUrgent), ("$careful", work.IsCareful), ("$registry", work.RegistryNo), ("$project", work.Project));
+            ("$due", work.DueAt), ("$start", work.StartAt), ("$schedule", work.Schedule), ("$urgent", work.IsUrgent),
+            ("$careful", work.IsCareful), ("$registry", work.RegistryNo), ("$project", work.Project));
 
         return s.Query($"SELECT {_columns} FROM WorkItems WHERE SourceType=$type AND SourceRef=$ref", _read,
             ("$type", work.SourceType), ("$ref", work.SourceRef)).Single();

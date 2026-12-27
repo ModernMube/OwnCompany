@@ -21,6 +21,9 @@ public class CalendarKeeper : BackgroundService
     private readonly OwnerTime _time;
     private string? _error;
 
+    /// <summary>A task or a bill as it should look in the calendar. EventId is ours, Told is what Google heard about it last.</summary>
+    private record Deadline(string Table, long Id, string EventId, string Details, string Title, DateTime? Due, bool IsDone, string? Told);
+
     public CalendarKeeper(MailLink google, SetupStore setup, CompanyDb db, BillBook book, OwnerTime time, WorkerOptions options, ILogger<CalendarKeeper> log)
     {
         _google = google;
@@ -62,58 +65,71 @@ public class CalendarKeeper : BackgroundService
     /// <summary>State is what we last told Google about a deadline, so it only hears about changes.</summary>
     private async Task _sync(CancellationToken token)
     {
-        List<(long id, string title, DateTime? due, WorkStatus status, string? told)> _all = _db.Query("""
+        List<Deadline> _all = _db.Query("""
             SELECT w.Id, w.Title, w.DueAt, w.Status, e.State FROM WorkItems w LEFT JOIN CalendarEvents e ON e.WorkItemId=w.Id
             WHERE e.State IS NOT NULL OR w.DueAt IS NOT NULL AND w.SourceType<>'reminder' AND w.Status NOT IN ('Closed', 'Rejected')
             AND NOT EXISTS (SELECT 1 FROM WorkItems p WHERE p.Id=w.ParentId AND p.DueAt IS NOT NULL)
-            """, r => (r.GetInt64(0), r.GetString(1), r.IsDBNull(2) ? (DateTime?)null : Core.Db.ReadUtc(r, 2), Enum.Parse<WorkStatus>(r.GetString(3)), r.IsDBNull(4) ? null : r.GetString(4)));
-
-        foreach ((long id, string title, DateTime? due, WorkStatus status, string? told) in _all)
+            """, r =>
         {
-            if (!await _tell("CalendarEvents(WorkItemId, State)", id, "task" + id, $"OwnCompany #{id}", title, status == WorkStatus.Rejected ? null : due, status == WorkStatus.Closed, told, token)) return;
-        }
-        List<(long id, string? told)> _bills = _db.Query("SELECT b.Id, e.State FROM Bills b LEFT JOIN BillEvents e ON e.BillId=b.Id WHERE e.State IS NOT NULL OR b.Due IS NOT NULL AND b.State='Open'",
-            r => (r.GetInt64(0), r.IsDBNull(1) ? null : r.GetString(1)));
+            long _id = r.GetInt64(0);
+            WorkStatus _status = Enum.Parse<WorkStatus>(r.GetString(3));
+            DateTime? _due = r.IsDBNull(2) || _status == WorkStatus.Rejected ? null : Core.Db.ReadUtc(r, 2);
+            return new Deadline("CalendarEvents(WorkItemId, State)", _id, "task" + _id, $"OwnCompany #{_id}", r.GetString(1), _due,
+                _status == WorkStatus.Closed, r.IsDBNull(4) ? null : r.GetString(4));
+        });
+
+        List<(long id, string? told)> _bills = _db.Query("""
+            SELECT b.Id, e.State FROM Bills b LEFT JOIN BillEvents e ON e.BillId=b.Id WHERE e.State IS NOT NULL OR b.Due IS NOT NULL AND b.State='Open'
+            """, r => (r.GetInt64(0), r.IsDBNull(1) ? null : r.GetString(1)));
         foreach ((long id, string? told) in _bills)
         {
             Bill _bill = _book.Get(id)!;
-            DateTime? _due = _bill.Due == null || _bill.State == BillState.Cancelled ? null : _time.FromLocal(_bill.Due.Value.ToDateTime(new TimeOnly(12, 0)));
+            DateTime? _due = null;
+            if (_bill.Due != null && _bill.State != BillState.Cancelled) _due = _time.FromLocal(_bill.Due.Value.ToDateTime(new TimeOnly(12, 0)));
             string _title = string.Format(_bill.Direction == BillDirection.Payable ? Texts.BillEvent : Texts.BillInEvent, _book.Show(_bill));
-            if (!await _tell("BillEvents(BillId, State)", id, "bill" + id, _bill.RegistryNo ?? "OwnCompany", _title, _due, _bill.State == BillState.Paid, told, token)) return;
+            _all.Add(new Deadline("BillEvents(BillId, State)", id, "bill" + id, _bill.RegistryNo ?? "OwnCompany", _title, _due, _bill.State == BillState.Paid, told));
+        }
+
+        foreach (Deadline _one in _all)
+        {
+            if (!await _tell(_one, token)) return;
         }
     }
 
-    /// <summary>One deadline, if it isn't as Google knows it. False if the calendar itself is gone.</summary>
-    private async Task<bool> _tell(string table, long id, string eventId, string details, string title, DateTime? due, bool isDone, string? told, CancellationToken token)
+    /// <summary>
+    /// One deadline, if it isn't as Google knows it. False if the owner deleted the whole calendar, then the next round makes a new one
+    /// with everything in it.
+    /// </summary>
+    private async Task<bool> _tell(Deadline one, CancellationToken token)
     {
-        string _title = isDone ? "✓ " + title : title;
-        string _state = due == null ? "gone" : $"{due:O} {_title}";
-        if (_state == told) return true;
+        string _title = one.IsDone ? "✓ " + one.Title : one.Title;
+        string _state = one.Due == null ? "gone" : $"{one.Due:O} {_title}";
+        if (_state == one.Told) return true;
         string _calendar = _setup.Data.CalendarId ?? await _create(token);
         string _events = $"calendars/{Uri.EscapeDataString(_calendar)}/events";
 
-        if (_state == "gone") await _google.Calendar(HttpMethod.Delete, $"{_events}/{eventId}", null, token);
+        if (one.Due == null) await _google.Calendar(HttpMethod.Delete, $"{_events}/{one.EventId}", null, token);
         else
         {
             JsonObject _event = new JsonObject
             {
-                ["id"] = eventId,
+                ["id"] = one.EventId,
                 ["status"] = "confirmed",
                 ["summary"] = _title,
-                ["description"] = details,
-                ["start"] = new JsonObject { ["dateTime"] = $"{due:yyyy-MM-ddTHH:mm:ssZ}" },
-                ["end"] = new JsonObject { ["dateTime"] = $"{due!.Value.AddMinutes(15):yyyy-MM-ddTHH:mm:ssZ}" },
+                ["description"] = one.Details,
+                ["start"] = new JsonObject { ["dateTime"] = $"{one.Due:yyyy-MM-ddTHH:mm:ssZ}" },
+                ["end"] = new JsonObject { ["dateTime"] = $"{one.Due.Value.AddMinutes(15):yyyy-MM-ddTHH:mm:ssZ}" },
                 ["transparency"] = "transparent",
             };
-            if (await _google.Calendar(HttpMethod.Put, $"{_events}/{eventId}", _event, token) == HttpStatusCode.NotFound
-                && await _google.Calendar(HttpMethod.Post, _events, _event, token) == HttpStatusCode.NotFound)
+            HttpStatusCode _answer = await _google.Calendar(HttpMethod.Put, $"{_events}/{one.EventId}", _event, token);
+            if (_answer == HttpStatusCode.NotFound) _answer = await _google.Calendar(HttpMethod.Post, _events, _event, token);
+            if (_answer == HttpStatusCode.NotFound)
             {
-                //The owner deleted the whole calendar. The next round makes a new one with everything in it
                 _setup.Change(s => s with { CalendarId = null });
                 return false;
             }
         }
-        _db.Exec($"INSERT OR REPLACE INTO {table} VALUES($id, $state)", ("$id", id), ("$state", _state));
+        _db.Exec($"INSERT OR REPLACE INTO {one.Table} VALUES($id, $state)", ("$id", one.Id), ("$state", _state));
         return true;
     }
 

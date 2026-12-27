@@ -5,6 +5,7 @@ namespace OwnCompany.Core;
 /// </summary>
 public record CodeProject(string Name, string Path, string Check);
 
+/// <summary>One changed file. Diff is what git prints.</summary>
 public record CodeFile(string Path, int Added, int Removed, string Diff);
 
 /// <summary>What Bálint made, as the program sees it. IsCheckOk is null if the check hasn't run on this very version.</summary>

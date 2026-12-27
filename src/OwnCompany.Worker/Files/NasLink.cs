@@ -31,7 +31,10 @@ public class NasLink
 
     public NasStatus Status => IsSet ? new NasStatus(_setup.Data.NasAddress, _setup.Data.NasShare, _setup.Data.NasUser, _error, _seen) : new NasStatus(Error: _error);
 
-    /// <summary>Tries it first, and only keeps it if it works. The three folders are there after that, and proven to be writable.</summary>
+    /// <summary>
+    /// Tries it first, and only keeps it if it works. The three folders are there after that, and proven to be writable. The password is
+    /// in base64 only because the Keychain tool would trip over quotes and the like.
+    /// </summary>
     public async Task Connect(NasLogin login)
     {
         string _share = login.Share.Trim().Trim('/', '\\');
@@ -47,7 +50,6 @@ public class NasLink
                     _nas.Delete(_trial, true);
                 }
             }
-            //base64 only because the Keychain tool would trip over quotes and the like
             _secrets.Save("nas-password", Convert.ToBase64String(Encoding.UTF8.GetBytes(login.Password)));
             _setup.Change(s => s with { NasAddress = login.Address.Trim(), NasShare = _share, NasUser = login.User.Trim(), NasDownSince = null });
             _password = login.Password;
@@ -91,15 +93,19 @@ public class NasLink
         if (IPAddress.IsLoopback(address) || address.IsIPv6LinkLocal || address.IsIPv6UniqueLocal) return true;
         if (address.AddressFamily != AddressFamily.InterNetwork) return false;
         byte[] _parts = address.GetAddressBytes();
-        return _parts[0] == 10 || _parts[0] == 172 && _parts[1] is >= 16 and <= 31 || _parts[0] == 192 && _parts[1] == 168 || _parts[0] == 169 && _parts[1] == 254;
+        if (_parts[0] == 10) return true;
+        if (_parts[0] == 172) return _parts[1] is >= 16 and <= 31;
+        if (_parts[0] == 192) return _parts[1] == 168;
+        return _parts[0] == 169 && _parts[1] == 254;
     }
 
+    /// <summary>We knock first, the library would wait for minutes on an address where nobody is home.</summary>
     private async Task<NasSession> _enter(string address, string share, string user, string password)
     {
-        if (!IPAddress.TryParse(address, out IPAddress? _ip) || address.Count(c => c == '.') != 3 && !address.Contains(':') || !IsHome(_ip)) throw new NasException(Texts.NasNotHome);
+        bool _isWhole = address.Contains(':') || address.Count(c => c == '.') == 3;
+        if (!_isWhole || !IPAddress.TryParse(address, out IPAddress? _ip) || !IsHome(_ip)) throw new NasException(Texts.NasNotHome);
         if (share == "" || share.IndexOfAny(new[] { '/', '\\' }) >= 0) throw new NasException(Texts.NasNeedsShare);
 
-        //The library would wait for minutes on an address where nobody is home
         using (Socket _knock = new Socket(_ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp))
         using (CancellationTokenSource _clock = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
         {

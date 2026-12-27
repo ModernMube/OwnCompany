@@ -13,9 +13,11 @@ using OwnCompany.Worker.Storage;
 
 namespace OwnCompany.Tests;
 
+/// <summary>One Avalonia for all the tests.</summary>
 public static class HeadlessApp
 {
-    public static readonly Lazy<HeadlessUnitTestSession> Session = new Lazy<HeadlessUnitTestSession>(() => HeadlessUnitTestSession.StartNew(typeof(HeadlessApp)));
+    public static readonly Lazy<HeadlessUnitTestSession> Session
+        = new Lazy<HeadlessUnitTestSession>(() => HeadlessUnitTestSession.StartNew(typeof(HeadlessApp)));
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App.App>()
         .UseSkia().WithInterFont().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
@@ -110,11 +112,14 @@ public class AppTests
     [Fact]
     public Task Bills_can_be_seen_written_in_and_paid() => _run(async (office, window, main) =>
     {
-        Worker.Storage.BillBook _book = new Worker.Storage.BillBook(office.Db, new Worker.OwnerTime(office.Options));
-        BillEdit _edit = new BillEdit(BillDirection.Payable, BillKind.Invoice, "Áramszolgáltató Zrt.", "SZ-2026/0118", 18420, "HUF", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 15), "");
-        _book.Add(_edit, BillState.Open, "B-2026/0012");
-        _book.Add(_edit with { Partner = "Webtárhely Kft.", Number = "W-99", Amount = 49.9m, Currency = "EUR", Due = new DateOnly(2099, 1, 8) }, BillState.Open, null);
-        _book.Add(_edit with { Direction = BillDirection.Receivable, Partner = "Kovács Bt.", Number = "2026-7", Amount = 250000, Due = new DateOnly(2099, 1, 20) }, BillState.Open, null);
+        BillBook _book = new BillBook(office.Db, new Worker.OwnerTime(office.Options));
+        BillEdit _power = new BillEdit(BillDirection.Payable, BillKind.Invoice, "Áramszolgáltató Zrt.", "SZ-2026/0118", 18420, "HUF",
+            new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 15), "");
+        BillEdit _web = _power with { Partner = "Webtárhely Kft.", Number = "W-99", Amount = 49.9m, Currency = "EUR", Due = new DateOnly(2099, 1, 8) };
+        BillEdit _income = _power with { Direction = BillDirection.Receivable, Partner = "Kovács Bt.", Number = "2026-7", Amount = 250000, Due = new DateOnly(2099, 1, 20) };
+        _book.Add(_power, BillState.Open, "B-2026/0012");
+        _book.Add(_web, BillState.Open, null);
+        _book.Add(_income, BillState.Open, null);
         await office.StartWorker();
         await _until(main, () => !main.IsOffline && main.Office.Statement != "", "worker");
         _click(window, "Pénzügy");
@@ -144,7 +149,8 @@ public class AppTests
         _shoot(window, "penzugy-uj");
         _click(window, "Mentés");
         await _until(main, () => main.Finance.Opened?.Partner == "ÁFA november", "a new one");
-        Assert.Equal((120000m, BillKind.Tax, new DateOnly(2099, 12, 20)), (main.Finance.Opened!.Amount!.Value, main.Finance.Opened.Kind, main.Finance.Opened.Due!.Value));
+        Bill _tax = main.Finance.Opened!;
+        Assert.Equal((120000m, BillKind.Tax, new DateOnly(2099, 12, 20)), (_tax.Amount!.Value, _tax.Kind, _tax.Due!.Value));
 
         main.Finance.Shelf = main.Finance.Shelves[2];
         main.Finance.Selected = main.Finance.Bills.Single();
@@ -193,6 +199,7 @@ public class AppTests
         Assert.Contains("1.27m", Worker.Code.GitTool.Run(_repo, "show", "feladat-1:Price.cs"));
     });
 
+    /// <summary>Text that's only half written has to survive a refresh, and a look at something else.</summary>
     [Fact]
     public Task Letter_is_corrected_and_sent_from_the_office() => _run(async (office, window, main) =>
     {
@@ -215,7 +222,6 @@ public class AppTests
         window.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.IsEffectivelyVisible && s.Extent.Height > s.Viewport.Height).ScrollToEnd();
         _shoot(window, "level");
 
-        //Half-written text survives a refresh and a look at something else
         main.Office.Body = "Kedves Éva!\n\nGyere pénteken!\n\nBéla";
         main.Office.To = "mas@example.com";
         office.Work.Add(new NewWork("Másik", "", "office", "x") { Status = WorkStatus.InOffice, Assignee = Staff.Adam });
@@ -281,21 +287,23 @@ public class AppTests
 
         office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "letter", text = "Szia Éva!", to = "eva@example.com", subject = "Ajánlat" }));
         office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
-        using CompanyClient _client = office.Client;
-        await _client.Request(new OwnerRequest("k", "Írj Évának", "eva@example.com"));
-        await main.Setup.FinishCommand.ExecuteAsync(null);
-        await _until(main, () => main.Office.LetterNote.Contains("nem küldte el a megbízásodból, mert a megbízás csak válaszlevélre szól"), "held letter");
-        _shoot(window, "megbizas-iroda");
-        await _client.GiveMandate(new MandateEdit(MandateScope.Letters, "eva@example.com", 5, 7));
-        await _client.Cancel(1);
-        office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "letter", text = "Szia Éva!\n\nKüldöm az ajánlatot.", to = "eva@example.com", subject = "Ajánlat" }));
-        office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
-        await _client.Request(new OwnerRequest("k2", "Írj Évának", "eva@example.com"));
-        await _until(main, () => main.Office.AcceptText == "Láttam, lezárom" && main.Office.Notes.Count == 1, "what was sent");
-        _shoot(window, "megbizas-elkuldve");
-        _click(window, "Visszavonom");
-        await _until(main, () => main.MandateLine == "" && !main.Setup.RevokeMandateCommand.IsRunning, "revoked");
-        Assert.Null((await _client.Setup(false)).Mandate);
+        using (CompanyClient _client = office.Client)
+        {
+            await _client.Request(new OwnerRequest("k", "Írj Évának", "eva@example.com"));
+            await main.Setup.FinishCommand.ExecuteAsync(null);
+            await _until(main, () => main.Office.LetterNote.Contains("nem küldte el a megbízásodból, mert a megbízás csak válaszlevélre szól"), "held letter");
+            _shoot(window, "megbizas-iroda");
+            await _client.GiveMandate(new MandateEdit(MandateScope.Letters, "eva@example.com", 5, 7));
+            await _client.Cancel(1);
+            office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "letter", text = "Szia Éva!\n\nKüldöm az ajánlatot.", to = "eva@example.com", subject = "Ajánlat" }));
+            office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+            await _client.Request(new OwnerRequest("k2", "Írj Évának", "eva@example.com"));
+            await _until(main, () => main.Office.AcceptText == "Láttam, lezárom" && main.Office.Notes.Count == 1, "what was sent");
+            _shoot(window, "megbizas-elkuldve");
+            _click(window, "Visszavonom");
+            await _until(main, () => main.MandateLine == "" && !main.Setup.RevokeMandateCommand.IsRunning, "revoked");
+            Assert.Null((await _client.Setup(false)).Mandate);
+        }
     });
 
     [Fact]
@@ -501,6 +509,7 @@ public class AppTests
         Assert.False(_file.IsVisible);
     });
 
+    /// <summary>Ádám goes on the moment Veronika is done, so his script is there before the task is handed over.</summary>
     [Fact]
     public Task Letter_goes_from_the_mailbox_to_a_draft() => _run(async (office, window, main) =>
     {
@@ -530,7 +539,8 @@ public class AppTests
         await _until(main, () => main.Office.Waiting.Count == 2 && main.Office.HasDocument, "letters in the office");
         _shoot(window, "iroda-level");
 
-        await main.Registry.HandIn(new (string, Func<Task<Stream>>)[] { ("bérleti szerződés.txt", () => Task.FromResult<Stream>(new MemoryStream("Bérleti szerződés, amely létrejött a felek között."u8.ToArray()))) });
+        Stream _contract = new MemoryStream("Bérleti szerződés, amely létrejött a felek között."u8.ToArray());
+        await main.Registry.HandIn(new (string, Func<Task<Stream>>)[] { ("bérleti szerződés.txt", () => Task.FromResult(_contract)) });
         Assert.Contains("iktatva, a száma B-", main.Registry.Message);
         office.Claude.BrigiScript.Enqueue(FakeClaude.Says("3 | task | - | Bérleti szerződés, aláírásra vár."));
         await _until(main, () => main.Office.Waiting.Count == 3, "the file in the office");
@@ -544,7 +554,6 @@ public class AppTests
         office.Claude.VeronikaScript.Enqueue(FakeClaude.Says("Kedves Éva!\n\nA szerda délután tökéletes.\n\nÜdv,\nBéla"));
         office.Claude.AdamScript.Enqueue(FakeClaude.Calls("work_assign", new { assignee = "veronika", title = "Válasz Évának", details = "Írj választ, a szerda jó" }));
         office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
-        //Ádám goes on the moment Veronika is done, so his script has to be there by then
         long _sub = office.Db.Count("SELECT MAX(Id) + 1 FROM WorkItems");
         office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "result", result_of = _sub.ToString() }));
         office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
@@ -667,15 +676,17 @@ public class AppTests
 
     private static Task _run(Func<Office, MainWindow, MainViewModel, Task> test) => HeadlessApp.Session.Value.Dispatch(async () =>
     {
-        await using Office _office = new Office();
-        using CompanyClient _client = _office.Client;
-        MainViewModel _main = new MainViewModel(_client);
-        MainWindow _window = new MainWindow { DataContext = _main };
-        _window.Show();
-        await test(_office, _window, _main);
-        while (_main.IsBusy) await Task.Delay(20);
-        _window.Close();
-        return true;
+        await using (Office _office = new Office())
+        using (CompanyClient _client = _office.Client)
+        {
+            MainViewModel _main = new MainViewModel(_client);
+            MainWindow _window = new MainWindow { DataContext = _main };
+            _window.Show();
+            await test(_office, _window, _main);
+            while (_main.IsBusy) await Task.Delay(20);
+            _window.Close();
+            return true;
+        }
     }, CancellationToken.None);
 
     private static async Task _until(MainViewModel main, Func<bool> condition, string what)

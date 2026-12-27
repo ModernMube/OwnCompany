@@ -25,8 +25,7 @@ public static class DocumentText
         {
             Task<string> _reading = Task.Run(() => _read(path, Path.GetExtension(name).ToLowerInvariant()));
             if (!_reading.Wait(TimeSpan.FromSeconds(30))) return "";
-            string _text = _reading.Result.Replace("\0", "").Trim();
-            return _text.Length > _longest ? _text[.._longest] : _text;
+            return _reading.Result.Replace("\0", "").Trim().Cut(_longest, "");
         }
         catch (AggregateException)
         {
@@ -40,7 +39,7 @@ public static class DocumentText
         List<(string name, string text)> _all = new List<(string name, string text)>();
         using (MimeMessage _mail = MimeMessage.Load(path))
         {
-            foreach (MimePart _part in _mail.BodyParts.OfType<MimePart>().Where(p => Path.GetExtension(p.FileName ?? "").ToLowerInvariant() is ".pdf" or ".docx" or ".xlsx" or ".txt" or ".csv").Take(5))
+            foreach (MimePart _part in _mail.BodyParts.OfType<MimePart>().Where(p => _isReadable(p.FileName ?? "")).Take(5))
             {
                 string _file = Path.GetTempFileName();
                 try
@@ -56,6 +55,8 @@ public static class DocumentText
         }
         return _all;
     }
+
+    private static bool _isReadable(string name) => Path.GetExtension(name).ToLowerInvariant() is ".pdf" or ".docx" or ".xlsx" or ".txt" or ".csv";
 
     private static string _read(string path, string type) => type switch
     {
@@ -105,8 +106,9 @@ public static class DocumentText
             while (_xml.Read() && _text.Length < _longest)
             {
                 if (_xml.NodeType == XmlNodeType.Element && _xml.LocalName == "t") _text.Append(_xml.ReadString());
-                if (_xml.NodeType == XmlNodeType.Element && _xml.LocalName is "tab") _text.Append(' ');
-                if (_xml.NodeType == XmlNodeType.Element && _xml.LocalName is "br" || _xml.NodeType == XmlNodeType.EndElement && _xml.LocalName == "p") _text.Append('\n');
+                if (_xml.NodeType == XmlNodeType.Element && _xml.LocalName == "tab") _text.Append(' ');
+                if (_xml.NodeType == XmlNodeType.Element && _xml.LocalName == "br") _text.Append('\n');
+                if (_xml.NodeType == XmlNodeType.EndElement && _xml.LocalName == "p") _text.Append('\n');
             }
         }
         return _text.ToString();
@@ -131,7 +133,8 @@ public static class DocumentText
                     if (_xml.LocalName == "v")
                     {
                         string _value = _xml.ReadString();
-                        _text.Append(_isShared && int.TryParse(_value, out int _index) && _index < _shared.Count ? _shared[_index] : _value).Append("  ");
+                        if (_isShared && int.TryParse(_value, out int _index) && _index < _shared.Count) _value = _shared[_index];
+                        _text.Append(_value).Append("  ");
                     }
                     else if (_xml.LocalName == "t") _text.Append(_xml.ReadString()).Append("  ");
                 }
@@ -160,5 +163,13 @@ public static class DocumentText
 
     /// <summary>No DTD, and a small zip can't unpack into gigabytes.</summary>
     private static XmlReader _open(ZipArchiveEntry? entry)
-        => XmlReader.Create((entry ?? throw new InvalidDataException()).Open(), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 50_000_000, CloseInput = true });
+    {
+        if (entry == null) throw new InvalidDataException();
+        XmlReaderSettings _settings = new XmlReaderSettings();
+        _settings.DtdProcessing = DtdProcessing.Prohibit;
+        _settings.XmlResolver = null;
+        _settings.MaxCharactersInDocument = 50_000_000;
+        _settings.CloseInput = true;
+        return XmlReader.Create(entry.Open(), _settings);
+    }
 }

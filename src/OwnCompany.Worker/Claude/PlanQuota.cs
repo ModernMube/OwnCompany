@@ -92,10 +92,11 @@ public class PlanQuota
 
     private async Task _ask()
     {
+        string[] _args = { "-p", "--output-format", "text", "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence" };
         try
         {
             using (CancellationTokenSource _clock = new CancellationTokenSource(TimeSpan.FromSeconds(20)))
-            using (Process _process = _claude.Start("-p", "--output-format", "text", "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"))
+            using (Process _process = _claude.Start(_args))
             using (_clock.Token.Register(() => { if (!_process.HasExited) _process.Kill(true); }))
             {
                 Task<string> _errors = _process.StandardError.ReadToEndAsync(CancellationToken.None);

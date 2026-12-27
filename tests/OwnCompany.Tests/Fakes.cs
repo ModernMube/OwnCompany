@@ -136,15 +136,24 @@ public class FakeClaude : FakeServer
         {
             JsonNode _body = (await JsonNode.ParseAsync(request.Body))!;
             Requests.Enqueue(_body);
-            string _prompt = _body["system"]!.ToString();
-            ConcurrentQueue<string> _script = _prompt.StartsWith("You are Ádám") ? AdamScript : _prompt.StartsWith("You are Veronika") ? VeronikaScript : _prompt.StartsWith("You are Brigi") ? BrigiScript : _prompt.StartsWith("You are Bálint") ? BalintScript
-                : _prompt.StartsWith("You are Zsuzsa") ? ZsuzsaScript : _prompt.StartsWith("You are Lajos") ? LajosScript : Script;
+            ConcurrentQueue<string> _script = _scriptOf(_body["system"]!.ToString());
             bool _hasAnswer = _script.TryDequeue(out string? _answer);
             if (_answer == Never) await Task.Delay(Timeout.Infinite, request.HttpContext.RequestAborted).ContinueWith(t => { });
             return _hasAnswer
                 ? Results.Text(_answer, "application/json")
                 : Results.Text("""{"type":"error","error":{"type":"overloaded_error","message":"busy"}}""", "application/json", null, 529);
         });
+
+    private ConcurrentQueue<string> _scriptOf(string prompt)
+    {
+        if (prompt.StartsWith("You are Ádám")) return AdamScript;
+        if (prompt.StartsWith("You are Veronika")) return VeronikaScript;
+        if (prompt.StartsWith("You are Brigi")) return BrigiScript;
+        if (prompt.StartsWith("You are Bálint")) return BalintScript;
+        if (prompt.StartsWith("You are Zsuzsa")) return ZsuzsaScript;
+        if (prompt.StartsWith("You are Lajos")) return LajosScript;
+        return Script;
+    }
 
     private static string _message(string reason, params object[] content) => JsonSerializer.Serialize(new
     {

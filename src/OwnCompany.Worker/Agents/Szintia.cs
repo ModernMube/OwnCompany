@@ -11,6 +11,7 @@ public class Szintia : Desk
 
     public Szintia(DeskTools tools) : base(Staff.Szintia, tools) { }
 
+    /// <summary>The audit log is forever, so what's in the memory stays out of it. Of those commands only the name gets in.</summary>
     protected override async Task Handle(WorkItem item, CancellationToken token)
     {
         List<string> _remembered = new List<string>();
@@ -24,7 +25,6 @@ public class Szintia : Desk
             "/szamlak" or "/számlák" => _bills(),
             _ => await Tools.Runner.Run(Staff.Szintia, item.Id, Tools.Chat.Recent(8), _request(item), _tools(item, _remembered), false, token)
         };
-        //The audit log is forever, so what's in the memory stays out of it
         string _log = _answered == null ? _reply : item.Details.Trim().Split(' ', '\n')[0];
         if (_remembered.Count > 0) _reply += "\n\n" + string.Join("\n", _remembered);
         if (Tools.Work.CloseWithReply(item, _reply)) Tools.Audit.Write(Staff.Szintia, "replied", item.Id, _log);
@@ -33,18 +33,22 @@ public class Szintia : Desk
     protected override void GiveUp(WorkItem item, string reason)
         => Tools.Work.ToOffice(item.Id, OfficeItemKind.Question, Staff.Szintia, Texts.CantProcess);
 
-    /// <summary>The commands of the memory and of the mandate. They come from the owner's fingers and no model has a say in them. Null if it's something else.</summary>
+    /// <summary>
+    /// The commands of the memory and of the mandate, no model has a say in these. Null if it's something else. A revoke was carried out as
+    /// it came in, see RelaySync, doing it again could hit a newer mandate.
+    /// </summary>
     private string? _command(WorkItem item)
     {
-        Match _asked = Regex.Match(item.Details.Trim(), @"^/(szab[aá]ly|felejt|megjegyez|mem[oó]ria|megb[ií]z[aá]s|visszavon)(?:@\w+)?(?:\s+(?<rest>.*))?$", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-        if (!_asked.Success || item.SourceType != "telegram") return null;
+        if (item.SourceType != "telegram") return null;
+        const string _commands = @"^/(szab[aá]ly|felejt|megjegyez|mem[oó]ria|megb[ií]z[aá]s|visszavon)(?:@\w+)?(?:\s+(?<rest>.*))?$";
+        Match _asked = Regex.Match(item.Details.Trim(), _commands, RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        if (!_asked.Success) return null;
         string _name = _asked.Groups[1].Value.ToLowerInvariant();
         string _rest = _asked.Groups["rest"].Value.Trim();
         try
         {
             if (_name.StartsWith("mem")) return _memoryList();
             if (_name.StartsWith("szab")) return _rule(_rest);
-            //It was carried out as it came in, see RelaySync. Doing it again could hit a newer mandate
             if (_name == "visszavon") return Texts.MandateRevoked;
             if (_name.StartsWith("megb")) return _mandate(item, _rest);
             if (!long.TryParse(_rest.TrimStart('#'), out long _id)) return Texts.MemoryCommandHelp;
@@ -61,9 +65,11 @@ public class Szintia : Desk
     /// <summary>On Telegram only the narrowest kind can be given, the rest needs the settings.</summary>
     private string _mandate(WorkItem item, string days)
     {
-        if (days == "") return Tools.Mandates.Current is { } _now ? _line(_now) : Texts.MandateNone + "\n\n" + string.Format(Texts.MandateHelp, _lettersADay);
-        if (!Regex.IsMatch(days, @"^\d{1,3}( nap(ra)?)?$")) return string.Format(Texts.MandateHelp, _lettersADay);
-        Mandate _new = Tools.Mandates.Give(new MandateEdit(MandateScope.Replies, "", _lettersADay, int.Parse(days.Split(' ')[0])), item.Created);
+        string _help = string.Format(Texts.MandateHelp, _lettersADay);
+        if (days == "") return Tools.Mandates.Current is { } _now ? _line(_now) : Texts.MandateNone + "\n\n" + _help;
+        if (!Regex.IsMatch(days, @"^\d{1,3}( nap(ra)?)?$")) return _help;
+        MandateEdit _edit = new MandateEdit(MandateScope.Replies, "", _lettersADay, int.Parse(days.Split(' ')[0]));
+        Mandate _new = Tools.Mandates.Give(_edit, item.Created);
         Tools.Audit.Write(Staff.Owner, "mandate_given", item.Id, $"#{_new.Id}, Telegram, {_new.Scope}, {_new.DailyLimit} a day until {_new.ExpiresAt:u}");
         return _line(_new);
     }
@@ -74,35 +80,61 @@ public class Szintia : Desk
         return Texts.MandateRevoked;
     }
 
-    private string _line(Mandate mandate) => string.Format(Texts.MandateLine, mandate.Scope == MandateScope.Replies ? Texts.MandateReplies : Texts.MandateLetters,
-        mandate.Partners.Count == 0 ? Texts.MandateKnown : string.Format(Texts.MandateNamed, string.Join(", ", mandate.Partners)), mandate.DailyLimit, mandate.SentToday, Tools.Time.ToLocal(mandate.ExpiresAt).ToString("yyyy.MM.dd. HH:mm"));
+    private string _line(Mandate mandate)
+    {
+        string _what = mandate.Scope == MandateScope.Replies ? Texts.MandateReplies : Texts.MandateLetters;
+        string _whom = mandate.Partners.Count == 0 ? Texts.MandateKnown : string.Format(Texts.MandateNamed, string.Join(", ", mandate.Partners));
+        string _end = Tools.Time.ToLocal(mandate.ExpiresAt).ToString("yyyy.MM.dd. HH:mm");
+        return string.Format(Texts.MandateLine, _what, _whom, mandate.DailyLimit, mandate.SentToday, _end);
+    }
 
     private string _rule(string text)
     {
         List<MemoryEntry> _rules = Tools.Memory.All().Where(m => m.Level == MemoryLevel.Core).ToList();
-        if (text == "") return (_rules.Count == 0 ? Texts.NoRules : string.Join("\n", _rules.Select(_line))) + "\n\n" + Texts.RuleHelp;
+        if (text == "")
+        {
+            string _list = _rules.Count == 0 ? Texts.NoRules : string.Join("\n", _rules.Select(_line));
+            return _list + "\n\n" + Texts.RuleHelp;
+        }
+        MemoryEntry _saved;
         Match _numbered = Regex.Match(text, @"^#(\d{1,9})\s*(.*)$", RegexOptions.Singleline);
-        if (!_numbered.Success) return _saved(Tools.Memory.Add(new MemoryEdit(MemoryLevel.Core, MemoryEntry.Global, MemoryKind.Rule, text), Staff.Owner, true));
-        MemoryEntry? _old = _rules.FirstOrDefault(m => m.Id == long.Parse(_numbered.Groups[1].Value));
-        if (_old == null) return Texts.MemoryGone;
-        return _numbered.Groups[2].Value == "" ? Texts.RuleHelp : _saved(Tools.Memory.Change(_old.Id, new MemoryEdit(MemoryLevel.Core, _old.Scope, _old.Kind, _numbered.Groups[2].Value), Staff.Owner, true));
-
-        string _saved(MemoryEntry rule) => string.Format(Texts.RuleSaved, rule.Id, rule.Text);
+        if (_numbered.Success)
+        {
+            string _new = _numbered.Groups[2].Value;
+            MemoryEntry? _old = _rules.FirstOrDefault(m => m.Id == long.Parse(_numbered.Groups[1].Value));
+            if (_old == null) return Texts.MemoryGone;
+            if (_new == "") return Texts.RuleHelp;
+            _saved = Tools.Memory.Change(_old.Id, new MemoryEdit(MemoryLevel.Core, _old.Scope, _old.Kind, _new), Staff.Owner, true);
+        }
+        else _saved = Tools.Memory.Add(new MemoryEdit(MemoryLevel.Core, MemoryEntry.Global, MemoryKind.Rule, text), Staff.Owner, true);
+        return string.Format(Texts.RuleSaved, _saved.Id, _saved.Text);
     }
 
     private string _memoryList()
     {
-        List<IGrouping<MemoryLevel, MemoryEntry>> _levels = Tools.Memory.All().GroupBy(m => m.Level).OrderBy(g => g.Key).ToList();
-        if (_levels.Count == 0) return Texts.MemoryNothing;
-        return string.Join("\n\n", _levels.Select(g => $"{Texts.LevelName(g.Key)}:\n" + string.Join("\n", g.Take(12).Select(_line)) + (g.Count() > 12 ? $"\n(+{g.Count() - 12})" : "")));
+        List<string> _levels = new List<string>();
+        foreach (IGrouping<MemoryLevel, MemoryEntry> _level in Tools.Memory.All().GroupBy(m => m.Level).OrderBy(g => g.Key))
+            _levels.Add(Texts.LevelName(_level.Key) + ":\n" + _firstOf(_level.Select(_line).ToList(), 12));
+        return _levels.Count == 0 ? Texts.MemoryNothing : string.Join("\n\n", _levels);
     }
 
+    /// <summary>A long list on a phone is no use, so it ends with how many more there are.</summary>
+    private static string _firstOf(List<string> lines, int most)
+        => string.Join("\n", lines.Take(most)) + (lines.Count > most ? $"\n(+{lines.Count - most})" : "");
+
     private string _line(MemoryEntry entry)
-        => $"• #{entry.Id} {(entry.Kind == MemoryKind.Guide ? (entry.Scope == Staff.Balint ? Texts.CodeGuide : Texts.WritingGuide) : entry.Text.Length > 160 ? entry.Text[..160] + "..." : entry.Text)}{(entry.Scope == MemoryEntry.Global || entry.Kind == MemoryKind.Guide ? "" : $" ({Tools.Staff.NameOf(entry.Scope)})")}";
+    {
+        if (entry.Kind == MemoryKind.Guide) return $"• #{entry.Id} {(entry.Scope == Staff.Balint ? Texts.CodeGuide : Texts.WritingGuide)}";
+        string _text = $"• #{entry.Id} {entry.Text.Cut(160)}";
+        return entry.Scope == MemoryEntry.Global ? _text : $"{_text} ({Tools.Staff.NameOf(entry.Scope)})";
+    }
 
     private string _request(WorkItem item)
     {
-        string _text = $"[sent {Tools.Time.Show(item.Created)}, now {Tools.Time.Show(DateTime.UtcNow)}]\n{(Tools.Quota.Status.TightUntil == null ? "" : $"[{Tools.Quota.Describe()}]\n")}{(Tools.Mandates.Current is { } _now ? $"[mandate in force: {_line(_now)}]\n" : "")}{item.Details}";
+        string _text = $"[sent {Tools.Time.Show(item.Created)}, now {Tools.Time.Show(DateTime.UtcNow)}]\n";
+        if (Tools.Quota.Status.TightUntil != null) _text += $"[{Tools.Quota.Describe()}]\n";
+        if (Tools.Mandates.Current is { } _now) _text += $"[mandate in force: {_line(_now)}]\n";
+        _text += item.Details;
         foreach (WorkNote _note in Tools.Work.Notes(item.Id).Where(n => n.Author == Staff.Owner))
             _text += "\n\nThe owner added later: " + _note.Text;
         return _text;
@@ -113,31 +145,42 @@ public class Szintia : Desk
     {
         DateTime _midnight = Tools.Time.FromLocal(Tools.Time.ToLocal(DateTime.UtcNow).Date);
         List<WorkItem> _open = Tools.Work.Open();
-        List<WorkItem> _due = _open.Where(w => w.SourceType != "reminder" && w.ParentId == null && w.DueAt < _midnight.AddDays(2)).OrderBy(w => w.DueAt).ToList();
         (List<RegistryEntry> _letters, int _leftOut) = Tools.Registry.Since(_midnight);
 
         string _text = string.Format(Texts.TodayOffice, _open.Count(w => w.Status == WorkStatus.InOffice));
         _text += "\n" + string.Format(Texts.TodayLetters, _letters.Count + _leftOut, _letters.Count(l => l.Kind is LetterKind.Reply or LetterKind.Task));
-        List<Bill> _bills = Tools.Bills.Open().Where(b => b.Direction == BillDirection.Payable && b.Due <= Tools.Bills.Today.AddDays(1)).ToList();
-        if (_due.Count + _bills.Count == 0) return _text + "\n" + Texts.TodayNothingDue;
-        return _text + "\n" + Texts.TodayDue + "\n" + string.Join("\n", _due.Select(w => $"• {Tools.Time.ToLocal(w.DueAt!.Value):MM.dd. HH:mm} {w.Title} (#{w.Id})").Concat(_bills.Select(_line)));
+
+        List<string> _due = new List<string>();
+        foreach (WorkItem _item in _open.Where(w => w.SourceType != "reminder" && w.ParentId == null && w.DueAt < _midnight.AddDays(2)).OrderBy(w => w.DueAt))
+            _due.Add($"• {Tools.Time.ToLocal(_item.DueAt!.Value):MM.dd. HH:mm} {_item.Title} (#{_item.Id})");
+        _due.AddRange(Tools.Bills.Open().Where(b => b.Direction == BillDirection.Payable && b.Due <= Tools.Bills.Today.AddDays(1)).Select(_line));
+        if (_due.Count == 0) return _text + "\n" + Texts.TodayNothingDue;
+        return _text + "\n" + Texts.TodayDue + "\n" + string.Join("\n", _due);
     }
 
     private string _bills()
     {
         List<Bill> _open = Tools.Bills.Open();
+        List<string> _pay = _open.Where(b => b.Direction == BillDirection.Payable).Select(_line).ToList();
+        List<string> _come = _open.Where(b => b.Direction == BillDirection.Receivable).Select(_line).ToList();
         if (_open.Count == 0) return Texts.NoBills;
-        return string.Join("\n\n", _open.GroupBy(b => b.Direction).OrderBy(g => g.Key).Select(g => (g.Key == BillDirection.Payable ? Texts.BillsToPay : Texts.BillsToCome) + "\n"
-            + string.Join("\n", g.Take(20).Select(_line)) + (g.Count() > 20 ? $"\n(+{g.Count() - 20})" : "")));
+        string _text = _pay.Count == 0 ? "" : Texts.BillsToPay + "\n" + _firstOf(_pay, 20) + "\n\n";
+        if (_come.Count > 0) _text += Texts.BillsToCome + "\n" + _firstOf(_come, 20);
+        return _text.TrimEnd();
     }
 
-    private string _line(Bill bill) => $"• {Tools.Bills.Show(bill)}, {(bill.Due == null ? Texts.NoDue : $"{bill.Due:yyyy.MM.dd.}")}{(bill.Due < Tools.Bills.Today ? " " + Texts.IsLate : "")}";
+    private string _line(Bill bill)
+    {
+        string _text = $"• {Tools.Bills.Show(bill)}, {(bill.Due == null ? Texts.NoDue : $"{bill.Due:yyyy.MM.dd.}")}";
+        return bill.Due < Tools.Bills.Today ? _text + " " + Texts.IsLate : _text;
+    }
 
     private string _quota()
     {
         QuotaStatus _now = Tools.Quota.Status;
         string _text = string.Format(Texts.QuotaLine, _percent(_now.FiveHour), _percent(_now.Weekly));
-        return _now.TightUntil == null ? _text : _text + " " + string.Format(Texts.QuotaTight, Tools.Time.ToLocal(_now.TightUntil.Value).ToString("MM.dd. HH:mm"));
+        if (_now.TightUntil != null) _text += " " + string.Format(Texts.QuotaTight, Tools.Time.ToLocal(_now.TightUntil.Value).ToString("MM.dd. HH:mm"));
+        return _text;
     }
 
     private static string _percent(PlanWindow? window) => window == null ? "?" : $"{window.Used * 100:0}%";
@@ -153,19 +196,24 @@ public class Szintia : Desk
     {
         List<WorkItem> _busy = Tools.Work.Open().Where(w => w.Status != WorkStatus.InOffice && w.Assignee != Staff.Szintia).ToList();
         if (_busy.Count == 0) return Texts.NothingOpen;
-        return Texts.OpenList + "\n" + string.Join("\n", _busy.Select(w =>
+        string _text = Texts.OpenList;
+        foreach (WorkItem _item in _busy)
         {
-            DateTime? _when = w.StartAt ?? w.DueAt;
-            string _who = w.Assignee == null ? "" : Tools.Staff.NameOf(w.Assignee) + ", ";
-            return $"• #{w.Id} {w.Title} ({_who}{Texts.StatusName(w.Status)}{(_when == null ? "" : $", {Tools.Time.ToLocal(_when.Value):yyyy.MM.dd. HH:mm}")})";
-        }));
+            string _state = Texts.StatusName(_item.Status);
+            if (_item.Assignee != null) _state = Tools.Staff.NameOf(_item.Assignee) + ", " + _state;
+            if ((_item.StartAt ?? _item.DueAt) is { } _when) _state += $", {Tools.Time.ToLocal(_when):yyyy.MM.dd. HH:mm}";
+            _text += $"\n• #{_item.Id} {_item.Title} ({_state})";
+        }
+        return _text;
     }
 
-    /// <summary>Tasks are numbered within the request, so a second run finds the ones the first run made.</summary>
+    /// <summary>
+    /// Tasks are numbered within the request, so a second run finds the ones the first run made. Titles and notes can hold a stranger's
+    /// words, whoever has read those can't write into the memory any more.
+    /// </summary>
     private AgentTool[] _tools(WorkItem request, List<string> remembered)
     {
         int _count = 0;
-        //Titles and notes of tasks can hold a stranger's words. Whoever has read those can't write into the memory any more
         bool _hasReadTasks = false;
         return new AgentTool[]
         {
@@ -189,7 +237,8 @@ public class Szintia : Desk
                     if (_repeat != null && _start == null) throw new ArgumentException("repeat needs start_at");
 
                     string? _no = input.Optional("document");
-                    long? _document = _no == null ? null : Tools.Registry.Read(_no)?.Entry.Id ?? throw new ArgumentException($"there is no document {_no} in the registry");
+                    Document? _document = _no == null ? null : Tools.Registry.Read(_no);
+                    if (_no != null && _document == null) throw new ArgumentException($"there is no document {_no} in the registry");
 
                     NewWork _work = new NewWork(input.Text("title"), input.Text("details"), "agent", $"{request.Id}:{_count++}")
                     {
@@ -201,8 +250,9 @@ public class Szintia : Desk
                         Schedule = _repeat,
                         IsUrgent = input.Optional("urgent") == "yes",
                     };
-                    WorkItem _new = _document == null ? Tools.Work.Add(_work) : Tools.Registry.GiveTask(_document.Value, _work)!;
-                    return $"Stored as task #{_new.Id}: {_new.Title}{(_new.StartAt == null ? "" : ", starts " + Tools.Time.Show(_new.StartAt))}";
+                    WorkItem _new = _document == null ? Tools.Work.Add(_work) : Tools.Registry.GiveTask(_document.Entry.Id, _work)!;
+                    string _stored = $"Stored as task #{_new.Id}: {_new.Title}";
+                    return _new.StartAt == null ? _stored : _stored + ", starts " + Tools.Time.Show(_new.StartAt);
                 }),
 
             new AgentTool("reminder_create", "Sets a one-time reminder. It arrives on Telegram at the given time, even if the main machine is off.",
@@ -228,9 +278,12 @@ public class Szintia : Desk
                 input =>
                 {
                     _hasReadTasks = true;
-                    List<string> _lines = Tools.Work.Open().Where(w => w.Id != request.Id)
-                        .Select(w => $"#{w.Id} [{w.Status}] {w.Title}, assignee: {Tools.Staff.NameOf(w.Assignee)}, starts: {Tools.Time.Show(w.StartAt)}, due: {Tools.Time.Show(w.DueAt)}")
-                        .ToList();
+                    List<string> _lines = new List<string>();
+                    foreach (WorkItem _item in Tools.Work.Open().Where(w => w.Id != request.Id))
+                    {
+                        string _times = $"starts: {Tools.Time.Show(_item.StartAt)}, due: {Tools.Time.Show(_item.DueAt)}";
+                        _lines.Add($"#{_item.Id} [{_item.Status}] {_item.Title}, assignee: {Tools.Staff.NameOf(_item.Assignee)}, {_times}");
+                    }
                     return _lines.Count == 0 ? "Nothing is open." : string.Join("\n", _lines);
                 }),
 
@@ -244,7 +297,8 @@ public class Szintia : Desk
                         + string.Join("\n", Tools.Work.Notes(_id).Select(n => $"{Tools.Staff.NameOf(n.Author)}: {n.Text}"));
                 }),
 
-            new AgentTool("mandate_revoke", "Takes back the owner's mandate, so no letter goes out without their approval. For when they ask for that.", new ToolField[0], input => _revoke(request.Id)),
+            new AgentTool("mandate_revoke", "Takes back the owner's mandate, so no letter goes out without their approval. For when they ask for that.",
+                new ToolField[0], input => _revoke(request.Id)),
 
             new AgentTool("memory_save", "Remembers one thing the owner said in this request. Has to come before work_list and work_read, after those nothing can be saved.",
                 new ToolField[]
@@ -257,9 +311,18 @@ public class Szintia : Desk
                 input =>
                 {
                     if (_hasReadTasks) throw new ArgumentException("you have read tasks in this run, those can hold words of strangers, so nothing can be saved now. Tell the owner to ask for it in a message of its own");
-                    MemoryKind _kind = input.Text("kind") switch { "fact" => MemoryKind.Fact, "preference" => MemoryKind.Preference, "correction" => MemoryKind.Correction, _ => throw new ArgumentException("kind has to be fact, preference or correction") };
-                    MemoryLevel _level = input.Text("keep") switch { "long" => MemoryLevel.LongTerm, "short" => MemoryLevel.ShortTerm, _ => throw new ArgumentException("keep has to be long or short") };
-                    MemoryEntry _new = _allowed(() => Tools.Memory.Add(new MemoryEdit(_level, input.Optional("who") ?? MemoryEntry.Global, _kind, input.Text("text")), Staff.Szintia, false));
+                    MemoryKind _kind = input.Text("kind") switch
+                    {
+                        "fact" => MemoryKind.Fact,
+                        "preference" => MemoryKind.Preference,
+                        "correction" => MemoryKind.Correction,
+                        _ => throw new ArgumentException("kind has to be fact, preference or correction")
+                    };
+                    string _keep = input.Text("keep");
+                    if (_keep is not ("long" or "short")) throw new ArgumentException("keep has to be long or short");
+                    MemoryLevel _level = _keep == "long" ? MemoryLevel.LongTerm : MemoryLevel.ShortTerm;
+                    MemoryEdit _edit = new MemoryEdit(_level, input.Optional("who") ?? MemoryEntry.Global, _kind, input.Text("text"));
+                    MemoryEntry _new = _allowed(() => Tools.Memory.Add(_edit, Staff.Szintia, false));
                     string _word = string.Format(Texts.MemorySaved, _new.Id, _new.Text);
                     if (!remembered.Contains(_word)) remembered.Add(_word);
                     return $"Saved as #{_new.Id}";
@@ -267,7 +330,11 @@ public class Szintia : Desk
 
             new AgentTool("memory_search", "Looks something up in the memory, if it isn't among what you got already.",
                 new ToolField[] { new ToolField("words", "A few telling words") },
-                input => Tools.Memory.Search(input.Text("words")) is { Count: > 0 } _found ? string.Join("\n", _found.Select(m => $"#{m.Id} [{m.Level}, {m.Scope}] {m.Text}")) : "Nothing like that."),
+                input =>
+                {
+                    List<MemoryEntry> _found = Tools.Memory.Search(input.Text("words"));
+                    return _found.Count == 0 ? "Nothing like that." : string.Join("\n", _found.Select(m => $"#{m.Id} [{m.Level}, {m.Scope}] {m.Text}"));
+                }),
 
             new AgentTool("memory_forget", "Forgets a short-term note. The rest only the owner can delete, then you get what to tell them.",
                 new ToolField[] { new ToolField("id", "Number of the memory, digits only") },

@@ -20,15 +20,18 @@ public partial class OfficeViewModel : ObservableObject
     [ObservableProperty] private string _message = "";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSelected), nameof(IsEmpty), nameof(IsResult), nameof(IsMailable), nameof(IsPlainResult), nameof(IsPlain), nameof(AcceptText), nameof(AnswerText), nameof(AnswerHint), nameof(IsCopy), nameof(IsFreshMail), nameof(HasButtons))]
+    [NotifyPropertyChangedFor(nameof(HasSelected), nameof(IsEmpty), nameof(IsResult), nameof(IsMailable), nameof(IsPlainResult), nameof(IsPlain))]
+    [NotifyPropertyChangedFor(nameof(AcceptText), nameof(AnswerText), nameof(AnswerHint), nameof(IsCopy), nameof(IsFreshMail), nameof(HasButtons))]
     private WorkCard? _selected;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasDocument), nameof(IsMail), nameof(IsFreshMail), nameof(IsPlain), nameof(AcceptText), nameof(AnswerText), nameof(AnswerHint), nameof(LetterNote))]
+    [NotifyPropertyChangedFor(nameof(HasDocument), nameof(IsMail), nameof(IsFreshMail), nameof(IsPlain))]
+    [NotifyPropertyChangedFor(nameof(AcceptText), nameof(AnswerText), nameof(AnswerHint), nameof(LetterNote))]
     private DocumentCard? _document;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsLetter), nameof(IsWriting), nameof(IsOnTheWay), nameof(LetterNote), nameof(LetterError), nameof(IsPlain), nameof(IsFreshMail), nameof(HasButtons), nameof(AcceptText), nameof(AnswerText), nameof(AnswerHint))]
+    [NotifyPropertyChangedFor(nameof(IsLetter), nameof(IsWriting), nameof(IsOnTheWay), nameof(LetterNote), nameof(LetterError), nameof(IsPlain))]
+    [NotifyPropertyChangedFor(nameof(IsFreshMail), nameof(HasButtons), nameof(AcceptText), nameof(AnswerText), nameof(AnswerHint))]
     private OutgoingLetter? _letter;
 
     [ObservableProperty]
@@ -65,14 +68,25 @@ public partial class OfficeViewModel : ObservableObject
 
     public bool HasCode => Code != null;
     public string CodeTitle => $"Kód: {Code?.Project}, {Code?.Files.Count} fájl változott";
-    public string CodeFacts => Code == null ? "" : Code.IsCheckOk switch
+    public string CodeFacts
     {
-        true => $"Az ellenőrzés sikeres volt ezen a változaton: {Code.Check}",
-        false => $"Az ellenőrzés hibával zárult ezen a változaton: {Code.Check}",
-        _ => "Ezen a változaton nem futott ellenőrzés."
-    };
-    public string TakeQuestion => $"A kód új ágként kerül a projektedbe, {Code?.Branch} néven. A fájljaid és az ág, amin most vagy, nem változnak."
-        + (Code?.IsCheckOk == true ? "" : "\n\n" + CodeFacts);
+        get
+        {
+            if (Code == null) return "";
+            if (Code.IsCheckOk == null) return "Ezen a változaton nem futott ellenőrzés.";
+            return (Code.IsCheckOk.Value ? "Az ellenőrzés sikeres volt ezen a változaton: " : "Az ellenőrzés hibával zárult ezen a változaton: ") + Code.Check;
+        }
+    }
+
+    public string TakeQuestion
+    {
+        get
+        {
+            string _text = $"A kód új ágként kerül a projektedbe, {Code?.Branch} néven. A fájljaid és az ág, amin most vagy, nem változnak.";
+            return Code?.IsCheckOk == true ? _text : _text + "\n\n" + CodeFacts;
+        }
+    }
+
     public bool HasDocument => Document != null;
     public bool IsMail => Document?.IsMail == true;
 
@@ -87,28 +101,61 @@ public partial class OfficeViewModel : ObservableObject
     public string LetterError => Letter?.State == LetterState.Failed ? Letter.Error ?? "" : "";
 
     /// <summary>What the owner should notice before sending it.</summary>
-    public string LetterNote => string.Join("\n", new[]
+    public string LetterNote
     {
-        string.IsNullOrEmpty(Letter?.Missing) ? "" : "Hiányzik: " + Letter.Missing,
-        IsWriting && Letter!.Held != null ? $"{Words.Name(Staff.Szintia)} nem küldte el a megbízásodból, mert {Letter.Held}." : "",
-        IsWriting && Letter!.AnswerTo != null && Document?.IsMail == true && Document.Entry.No == Letter.AnswerTo && To != "" && !To.Contains(Document.Entry.Address, StringComparison.OrdinalIgnoreCase)
-            ? $"A címzett nem az, aki a levelet írta: {Document.Entry.Address}" : "",
-    }.Where(l => l != ""));
+        get
+        {
+            List<string> _lines = new List<string>();
+            if (!string.IsNullOrEmpty(Letter?.Missing)) _lines.Add("Hiányzik: " + Letter.Missing);
+            if (IsWriting && Letter!.Held != null) _lines.Add($"{Words.Name(Staff.Szintia)} nem küldte el a megbízásodból, mert {Letter.Held}.");
+            if (IsWriting && IsMail && Letter!.AnswerTo == Document!.Entry.No)
+            {
+                string _sender = Document.Entry.Address;
+                if (To != "" && !To.Contains(_sender, StringComparison.OrdinalIgnoreCase)) _lines.Add("A címzett nem az, aki a levelet írta: " + _sender);
+            }
+            return string.Join("\n", _lines);
+        }
+    }
 
     public string SendQuestion
     {
         get
         {
+            string _who = To.Trim() == "" ? "nincs címzett" : To.Trim();
+            string _question = $"Elküldöm neki: {_who}. Ezt nem lehet visszavonni.";
             List<string> _gaps = Regex.Matches(Body, @"\[\p{L}[^\]\n]{0,80}\]").Select(m => m.Value).Distinct().ToList();
-            return $"Elküldöm neki: {(To.Trim() == "" ? "nincs címzett" : To.Trim())}. Ezt nem lehet visszavonni." + (_gaps.Count == 0 ? "" : $"\n\nMaradt benne kitöltetlen rész: {string.Join(", ", _gaps)}");
+            if (_gaps.Count > 0) _question += "\n\nMaradt benne kitöltetlen rész: " + string.Join(", ", _gaps);
+            return _question;
         }
     }
 
     /// <summary>A copy from the archive the owner changed. There are only three things to do with that.</summary>
     public bool IsCopy => Selected?.Item.SourceType == "copy";
-    public string AcceptText => IsCopy ? "Maradjon ott" : IsLetter ? "Lezárom küldés nélkül" : HasCode ? "Lezárom átvétel nélkül" : IsResult && IsGuide ? "Jó lesz, használják" : IsResult ? "Rendben, lezárom" : HasDocument ? "Elintéztem, lezárom" : Selected?.Item.SourceType == "mandate" ? "Láttam, lezárom" : "Lezárom válasz nélkül";
+
+    public string AcceptText
+    {
+        get
+        {
+            if (IsCopy) return "Maradjon ott";
+            if (IsLetter) return "Lezárom küldés nélkül";
+            if (HasCode) return "Lezárom átvétel nélkül";
+            if (IsResult) return IsGuide ? "Jó lesz, használják" : "Rendben, lezárom";
+            if (HasDocument) return "Elintéztem, lezárom";
+            return Selected?.Item.SourceType == "mandate" ? "Láttam, lezárom" : "Lezárom válasz nélkül";
+        }
+    }
+
     public string AnswerText => IsResult || IsLetter ? "Visszaadom javításra" : HasDocument ? "Átadom a csapatnak" : "Válaszolok";
-    public string AnswerHint => IsResult || IsLetter ? "Mit javítsanak rajta?" : IsMail ? "Mit csináljanak vele, vagy mi legyen a válaszban?" : HasDocument ? "Mit csináljanak vele?" : "A válaszod";
+
+    public string AnswerHint
+    {
+        get
+        {
+            if (IsResult || IsLetter) return "Mit javítsanak rajta?";
+            if (IsMail) return "Mit csináljanak vele, vagy mi legyen a válaszban?";
+            return HasDocument ? "Mit csináljanak vele?" : "A válaszod";
+        }
+    }
 
     /// <summary>Takes over the fresh list. Selection and half-typed answers survive.</summary>
     public async Task Update(List<WorkItem> all, bool isAnybodyNew)
@@ -127,7 +174,10 @@ public partial class OfficeViewModel : ObservableObject
         await _load();
     }
 
-    public string FileText => IsLetter ? $"Címzett: {To}\nTárgy: {Subject}\n\n{Body}" : string.Join("\n\n", Notes.Where(n => n.Note.Author != Staff.Owner).Select(n => n.Text).TakeLast(1));
+    /// <summary>What gets saved to a file: the letter, or what the colleagues said last.</summary>
+    public string FileText => IsLetter
+        ? $"Címzett: {To}\nTárgy: {Subject}\n\n{Body}"
+        : Notes.LastOrDefault(n => n.Note.Author != Staff.Owner)?.Text ?? "";
 
     /// <summary>The list drops its selection for a moment when it's refilled, what's half typed has to survive that.</summary>
     async partial void OnSelectedChanged(WorkCard? value)
@@ -244,6 +294,7 @@ public partial class OfficeViewModel : ObservableObject
         }
     }
 
+    /// <summary>A draft is shown as a letter, so it's left out of the talk above it.</summary>
     private async Task _load()
     {
         long? _id = Selected?.Item.Id;
@@ -254,8 +305,8 @@ public partial class OfficeViewModel : ObservableObject
             _takeLetter(_details?.Letter);
             Code = _details?.Code;
             List<WorkNote> _said = _details?.Notes ?? new List<WorkNote>();
-            //The draft is in the letter below, no need to read it twice
-            if (IsLetter && _said.LastOrDefault() is { } _draft && _draft.Author != Staff.Owner && _draft.Text.StartsWith(Letter!.Body)) _said = _said.SkipLast(1).ToList();
+            WorkNote? _last = _said.LastOrDefault();
+            if (IsLetter && _last != null && _last.Author != Staff.Owner && _last.Text.StartsWith(Letter!.Body)) _said.Remove(_last);
             Notes = _said.Select(n => new NoteLine(n)).ToList();
             Document = _details?.Document is { } _found ? new DocumentCard(_found.Entry, _found.Text) : null;
             Task = Document == null && !IsGuide ? _details?.Item.Details ?? "" : "";

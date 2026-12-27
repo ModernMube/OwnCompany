@@ -33,6 +33,7 @@ public class CodeSpace
 
     public string Git(params string[] args) => GitTool.Run(Work, new[] { "--git-dir=" + _git, "--work-tree=" + Work }.Concat(args).ToArray());
 
+    /// <summary>If there are too many files, just the folders with a count.</summary>
     public string List(string? folder)
     {
         string _under = folder == null || folder.Trim() is "." or "/" or "" ? "" : _checked(folder.TrimEnd('/')) + "/";
@@ -40,8 +41,14 @@ public class CodeSpace
             .Where(f => f.StartsWith(_under, StringComparison.Ordinal) && File.Exists(Path.Combine(Work, f))).Distinct().Order(StringComparer.Ordinal).ToList();
         if (_files.Count == 0) return "Nothing there.";
         if (_files.Count <= 300) return string.Join("\n", _files);
-        //Too many, so just the folders with a count
-        return "Too many files, ask for one of these folders:\n" + string.Join("\n", _files.GroupBy(f => f[_under.Length..] is var _rest && _rest.Contains('/') ? _under + _rest[..(_rest.IndexOf('/') + 1)] : f).Take(300).Select(g => g.Key.EndsWith('/') ? $"{g.Key} ({g.Count()} files)" : g.Key));
+
+        string _folderOf(string file)
+        {
+            int _end = file.IndexOf('/', _under.Length);
+            return _end < 0 ? file : file[..(_end + 1)];
+        }
+        IEnumerable<string> _lines = _files.GroupBy(_folderOf).Take(300).Select(g => g.Key.EndsWith('/') ? $"{g.Key} ({g.Count()} files)" : g.Key);
+        return "Too many files, ask for one of these folders:\n" + string.Join("\n", _lines);
     }
 
     public string Read(string path, int from)
@@ -50,7 +57,7 @@ public class CodeSpace
         if (from < 1 || from > _lines.Length) throw new CodeException($"it has {_lines.Length} lines");
         StringBuilder _text = new StringBuilder();
         int i = from - 1;
-        for (; i < _lines.Length && _text.Length < _longestPart; i++) _text.Append(_lines[i].Length > 2000 ? _lines[i][..2000] + "[cut]" : _lines[i]).Append('\n');
+        for (; i < _lines.Length && _text.Length < _longestPart; i++) _text.Append(_lines[i].Cut(2000, "[cut]")).Append('\n');
         return $"{path}, lines {from}-{i} of {_lines.Length}\n{_text}";
     }
 
@@ -66,7 +73,8 @@ public class CodeSpace
             return "Not found.";
         }
         string[] _lines = _found.Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(l => !_isSecret(l.Split(':')[0])).ToArray();
-        return string.Join("\n", _lines.Take(80).Select(l => l.Length > 240 ? l[..240] + "..." : l)) + (_lines.Length > 80 ? $"\n({_lines.Length - 80} more)" : "");
+        string _text = string.Join("\n", _lines.Take(80).Select(l => l.Cut(240)));
+        return _lines.Length > 80 ? _text + $"\n({_lines.Length - 80} more)" : _text;
     }
 
     public void Write(string path, string text)
@@ -107,7 +115,7 @@ public class CodeSpace
     {
         foreach (string _new in Touched.Where(f => File.Exists(Path.Combine(Work, f)))) Git("add", "-f", "-N", "--", ":(literal)" + _new);
         string _diff = Git("diff", "--no-ext-diff", "--no-textconv", "--no-color", _base, "--");
-        return _diff == "" ? "Nothing changed yet." : _diff.Length > _longestPart * 2 ? _diff[..(_longestPart * 2)] + "\n[the rest is cut]" : _diff;
+        return _diff == "" ? "Nothing changed yet." : _diff.Cut(_longestPart * 2, "\n[the rest is cut]");
     }
 
     /// <summary>In the owner's name, it's their repository. False if there was nothing to commit.</summary>
@@ -123,7 +131,9 @@ public class CodeSpace
         if (Git("diff", "--cached", "--name-only", "HEAD") == "") return false;
         string _name = GitTool.OwnerSetting(Project.Path, "user.name");
         string _mail = GitTool.OwnerSetting(Project.Path, "user.email");
-        Git("-c", "user.name=" + (_name == "" ? "OwnCompany" : _name), "-c", "user.email=" + (_mail == "" ? "owner@localhost" : _mail), "commit", "-q", "--no-verify", "-m", message);
+        if (_name == "") _name = "OwnCompany";
+        if (_mail == "") _mail = "owner@localhost";
+        Git("-c", "user.name=" + _name, "-c", "user.email=" + _mail, "commit", "-q", "--no-verify", "-m", message);
         Touched.Clear();
         return true;
     }
@@ -133,7 +143,9 @@ public class CodeSpace
     {
         string[] _parts = path.Trim().Split('/');
         if (_parts.Length > 1 && _parts[0] == ".") _parts = _parts[1..];
-        if (path.Contains('\\') || path.Any(char.IsControl) || _parts.Any(p => p is "" or "." or ".." || p.Trim() != p || p.Equals(".git", StringComparison.OrdinalIgnoreCase))) throw new CodeException("give the path from the project's folder, like src/Program.cs");
+        bool _isOdd = path.Contains('\\') || path.Any(char.IsControl);
+        if (_isOdd || _parts.Any(p => p is "" or "." or ".." || p.Trim() != p || p.Equals(".git", StringComparison.OrdinalIgnoreCase)))
+            throw new CodeException("give the path from the project's folder, like src/Program.cs");
         string _at = Work;
         foreach (string _part in _parts)
         {
@@ -145,7 +157,11 @@ public class CodeSpace
         return _clean;
     }
 
-    private static bool _isSecret(string path) => Regex.IsMatch(Path.GetFileName(path), @"^(\.env(?!\.(example|sample|template)$)(\..*)?|id_(rsa|dsa|ecdsa|ed25519).*|\.npmrc|\.netrc|.*\.(pem|key|p12|pfx|keystore|jks))$", RegexOptions.IgnoreCase);
+    private static bool _isSecret(string path)
+    {
+        const string _names = @"^(\.env(?!\.(example|sample|template)$)(\..*)?|id_(rsa|dsa|ecdsa|ed25519).*|\.npmrc|\.netrc|.*\.(pem|key|p12|pfx|keystore|jks))$";
+        return Regex.IsMatch(Path.GetFileName(path), _names, RegexOptions.IgnoreCase);
+    }
 
     /// <summary>Lines end in \n here, whatever the file has.</summary>
     private (string text, bool hasBom, bool isCrlf) _load(string path)

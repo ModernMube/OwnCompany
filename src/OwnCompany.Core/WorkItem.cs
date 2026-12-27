@@ -7,10 +7,8 @@ public enum WorkStatus { New, Scheduled, Assigned, InProgress, InOffice, Closed,
 public enum OfficeItemKind { Result, ApprovalRequest, Question, Notice }
 
 /// <summary>
-/// One task in the company. Everything becomes one of these: Telegram requests, mails, timed jobs.
-/// SourceType + SourceRef is unique, that's what keeps us from doing the same thing twice.
-/// Postponed ones wait for the Claude plan to refill, careful ones are worth more thinking than usual.
-/// Project is the code Bálint has to work on.
+/// One task in the company, whatever it came from. SourceType + SourceRef is unique, that's what keeps us from doing the same thing
+/// twice. Postponed ones wait for the Claude plan to refill, careful ones are worth more thinking. Project is the code Bálint works on.
 /// </summary>
 public record WorkItem(
     long Id,
@@ -44,4 +42,7 @@ public static class Staff
     public const string Balint = "balint";
     public const string Zsuzsa = "zsuzsa";
     public const string Lajos = "lajos";
+
+    /// <summary>The colleagues in the order we list them, without the owner.</summary>
+    public static readonly string[] Everybody = { Szintia, Adam, Brigi, Veronika, Balint, Zsuzsa, Lajos };
 }

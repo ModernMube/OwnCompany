@@ -77,7 +77,9 @@ public class ClaudeCode
         {
             using (CancellationTokenSource _clock = new CancellationTokenSource(TimeSpan.FromMinutes(10)))
             {
-                await Task.WhenAll(login.StandardOutput.ReadToEndAsync(_clock.Token), login.StandardError.ReadToEndAsync(_clock.Token), login.WaitForExitAsync(_clock.Token));
+                Task<string> _output = login.StandardOutput.ReadToEndAsync(_clock.Token);
+                Task<string> _errors = login.StandardError.ReadToEndAsync(_clock.Token);
+                await Task.WhenAll(_output, _errors, login.WaitForExitAsync(_clock.Token));
                 if (login.ExitCode != 0) _loginError = Texts.SignInFailed;
             }
         }

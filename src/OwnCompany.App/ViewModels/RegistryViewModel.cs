@@ -23,16 +23,33 @@ public class DocumentCard
     public string Type => Words.Document(Entry.Type);
     public string Status => Words.Status(Entry.Status) + (Entry.Holder == null ? "" : " · " + (Entry.Holder == Staff.Owner ? "nálad van" : Words.Name(Entry.Holder)));
     public string Line => $"{Type} · {Words.When(Entry.At)}";
-    public string From => Entry.Direction == DocumentDirection.Out && Entry.Address != "" ? "Címzett: " + (Entry.Partner == Entry.Address ? Entry.Address : $"{Entry.Partner} <{Entry.Address}>")
-        : Entry.Address == "" ? (Entry.Direction == DocumentDirection.Out ? "Készítette: " + Words.Name(Entry.Partner) : "Küldő: " + Entry.Partner)
-        : Entry.Partner == Entry.Address ? Entry.Address : $"{Entry.Partner} <{Entry.Address}>";
     public string Summary => Entry.Summary;
     public Uri? Link => Entry.Link == "" ? null : new Uri(Entry.Link);
 
-    public string Facts => $"{Entry.No}, {Type.ToLower()}, {Words.When(Entry.At)}\n{Status}"
-        + (Entry.DueAt == null ? "" : $"\nHatáridő: {Words.When(Entry.DueAt.Value)}")
-        + (Entry.Attachments == "" ? "" : "\nMelléklet: " + Entry.Attachments)
-        + (IsMail && Entry.ArchivePath == null ? "" : Entry.ArchivePath != null ? "\nIrattárban: " + Entry.ArchivePath : Entry.Path != null ? "\nA napi mappában: " + Path.GetFileName(Entry.Path) : "");
+    /// <summary>Only mails have an address, the rest was made here or handed in by somebody.</summary>
+    public string From
+    {
+        get
+        {
+            bool _isOut = Entry.Direction == DocumentDirection.Out;
+            if (Entry.Address == "") return _isOut ? "Készítette: " + Words.Name(Entry.Partner) : "Küldő: " + Entry.Partner;
+            string _who = Entry.Partner == Entry.Address ? Entry.Address : $"{Entry.Partner} <{Entry.Address}>";
+            return _isOut ? "Címzett: " + _who : _who;
+        }
+    }
+
+    public string Facts
+    {
+        get
+        {
+            string _facts = $"{Entry.No}, {Type.ToLower()}, {Words.When(Entry.At)}\n{Status}";
+            if (Entry.DueAt != null) _facts += "\nHatáridő: " + Words.When(Entry.DueAt.Value);
+            if (Entry.Attachments != "") _facts += "\nMelléklet: " + Entry.Attachments;
+            if (Entry.ArchivePath != null) _facts += "\nIrattárban: " + Entry.ArchivePath;
+            else if (Entry.Path != null && !IsMail) _facts += "\nA napi mappában: " + Path.GetFileName(Entry.Path);
+            return _facts;
+        }
+    }
 }
 
 /// <summary>Brigi's book: everything that came in or went out, with a search over all of it.</summary>
@@ -95,17 +112,18 @@ public partial class RegistryViewModel : ObservableObject
 
     public List<Choice<LetterKind>> Sorts { get; } = Enum.GetValues<LetterKind>().Select(k => new Choice<LetterKind>(Words.Letter(k), k)).ToList();
 
+    /// <summary>
+    /// If the owner asked for something else in the meantime we drop the answer, that has its own update on the way. A late one may have
+    /// left an older state on the right, so we look at that too.
+    /// </summary>
     public async Task Update()
     {
         (DocumentDirection? _direction, DocumentType? _kind) = Type.Value;
         (string, object, object) _asked = (Search, Type, Status);
         List<RegistryEntry> _fresh = await _client.Registry(Search, null, _kind, Status.Value, _direction);
-        //The owner wants something else by now, that has its own update on the way
         if (_asked != (Search, Type, Status)) return;
         Statement = _fresh.Count == 0 ? "Nincs ilyen irat." : _fresh.Count == 200 ? "A legutóbbi 200 irat." : $"{_fresh.Count} irat.";
-        Hint = HasMailbox ? Mail!.Checked == null ? "Most nézem át a postafiókodat." : $"{Mail.Address}, utoljára megnézve: {Words.When(Mail.Checked.Value)}"
-            : "Nincs bekötve postafiók. A Beállításokban tudod megadni.";
-        if (Mail?.Error is { } _error) Hint = _error;
+        Hint = _mailHint();
         if (!_fresh.SequenceEqual(_entries))
         {
             _entries = _fresh;
@@ -116,8 +134,14 @@ public partial class RegistryViewModel : ObservableObject
             _isRefilling = false;
             if (Selected == null) Opened = null;
         }
-        //An answer that came late may have left an older state on the right
         if (Selected != null && Opened?.Entry != Selected.Entry) await _open(Selected.Entry.Id);
+    }
+
+    private string _mailHint()
+    {
+        if (Mail?.Error != null) return Mail.Error;
+        if (!HasMailbox) return "Nincs bekötve postafiók. A Beállításokban tudod megadni.";
+        return Mail!.Checked == null ? "Most nézem át a postafiókodat." : $"{Mail.Address}, utoljára megnézve: {Words.When(Mail.Checked.Value)}";
     }
 
     /// <summary>Goes out without an answer to wait for, the letters show up with one of the next refreshes.</summary>
@@ -173,9 +197,9 @@ public partial class RegistryViewModel : ObservableObject
     async partial void OnTypeChanged(Choice<(DocumentDirection?, DocumentType?)> value) => await _try(Update);
     async partial void OnStatusChanged(Choice<DocumentStatus?> value) => await _try(Update);
 
+    /// <summary>The list drops its selection for a moment when it's refilled, what's half typed on the right has to survive that.</summary>
     async partial void OnSelectedChanged(DocumentCard? oldValue, DocumentCard? newValue)
     {
-        //The list drops its selection for a moment, what's half typed on the right has to survive that
         if (_isRefilling) return;
         if (newValue == null) Opened = null;
         else if (newValue.Entry.Id != Opened?.Entry.Id)

@@ -24,7 +24,8 @@ public class MailRefusedException : Exception
 
 /// <summary>
 /// The way into the owner's Google account. We may read the mailbox and send from it, but no bug and no agent could delete or change
-/// anything in there. Send is for the OutboundGate alone. Of calendars we only get at the one we made. The sign-in happens in the owner's browser, we never see the password.
+/// anything in there. Send is for the OutboundGate alone. Of calendars we only get at the one we made. The sign-in happens in the
+/// owner's browser, we never see the password.
 /// </summary>
 public class MailLink : IDisposable
 {
@@ -63,9 +64,17 @@ public class MailLink : IDisposable
     /// <summary>What went wrong with the last look into the mailbox.</summary>
     public string? Trouble { set => _error = value; }
 
-    public MailStatus Status => new MailStatus(
-        _client == null ? MailState.Missing : _signInUrl != null ? MailState.SigningIn : _refreshToken == null ? MailState.SignedOut : MailState.Connected,
-        _setup.Data.MailAddress, _signInUrl, _error, Checked, CanSend);
+    public MailStatus Status => new MailStatus(_state, _setup.Data.MailAddress, _signInUrl, _error, Checked, CanSend);
+
+    private MailState _state
+    {
+        get
+        {
+            if (_client == null) return MailState.Missing;
+            if (_signInUrl != null) return MailState.SigningIn;
+            return _refreshToken == null ? MailState.SignedOut : MailState.Connected;
+        }
+    }
 
     /// <summary>Takes the json downloaded from Google. Only the two fields we need are kept, the addresses in it aren't trusted.</summary>
     public void SetClient(string json)
@@ -75,7 +84,11 @@ public class MailLink : IDisposable
             JsonNode? _app = JsonNode.Parse(json)?["installed"];
             string _id = _app?["client_id"]?.ToString() ?? "";
             string _secret = _app?["client_secret"]?.ToString() ?? "";
-            if (!Regex.IsMatch(_id, @"^[\w.-]+\.apps\.googleusercontent\.com\z") || !Regex.IsMatch(_secret, @"^[\w-]+\z")) { _error = Texts.BadClientFile; return; }
+            if (!Regex.IsMatch(_id, @"^[\w.-]+\.apps\.googleusercontent\.com\z") || !Regex.IsMatch(_secret, @"^[\w-]+\z"))
+            {
+                _error = Texts.BadClientFile;
+                return;
+            }
             _secrets.Save("gmail-client", _id + " " + _secret);
             _client = (_id, _secret);
             _dropAccess();
@@ -93,7 +106,7 @@ public class MailLink : IDisposable
         if (_client == null) return "";
         _signIn?.Cancel();
         CancellationTokenSource _clock = _signIn = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-        string _state = _random();
+        string _ticket = _random();
         string _verifier = _random();
         TaskCompletionSource<string?> _answer = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<bool> _outcome = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -104,18 +117,21 @@ public class MailLink : IDisposable
         WebApplication _page = _builder.Build();
         _page.MapGet("/", async (string? code, string? state) =>
         {
-            if (state != _state) return Results.BadRequest();
+            if (state != _ticket) return Results.BadRequest();
             _answer.TrySetResult(code);
-            bool _isDone = await _outcome.Task;
-            return Results.Content($"<!doctype html><meta charset=utf-8><title>OwnCompany</title><p style='font:20px sans-serif;margin:4em'>{(_isDone ? Texts.GmailDone : Texts.GmailFailed)}</p>", "text/html");
+            string _news = await _outcome.Task ? Texts.GmailDone : Texts.GmailFailed;
+            return Results.Content($"<!doctype html><meta charset=utf-8><title>OwnCompany</title><p style='font:20px sans-serif;margin:4em'>{_news}</p>", "text/html");
         });
         await _page.StartAsync();
         string _back = _page.Urls.First();
 
         _error = null;
-        _signInUrl = (_options.GoogleUrl ?? "https://accounts.google.com") + "/o/oauth2/v2/auth?response_type=code&access_type=offline&prompt=consent&code_challenge_method=S256"
-            + $"&client_id={Uri.EscapeDataString(_client.Value.id)}&redirect_uri={Uri.EscapeDataString(_back)}&scope={Uri.EscapeDataString(_scope + " " + _sendScope + " " + _calendarScope)}&state={_state}"
-            + "&code_challenge=" + _base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(_verifier)));
+        _signInUrl = (_options.GoogleUrl ?? "https://accounts.google.com") + "/o/oauth2/v2/auth?response_type=code&access_type=offline&prompt=consent"
+            + "&client_id=" + Uri.EscapeDataString(_client.Value.id)
+            + "&redirect_uri=" + Uri.EscapeDataString(_back)
+            + "&scope=" + Uri.EscapeDataString($"{_scope} {_sendScope} {_calendarScope}")
+            + "&state=" + _ticket
+            + "&code_challenge_method=S256&code_challenge=" + _base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(_verifier)));
         _ = _finishSignIn(_page, _back, _verifier, _answer.Task, _outcome, _clock);
         return _signInUrl;
     }
@@ -131,7 +147,8 @@ public class MailLink : IDisposable
         if (_old == null) return;
         try
         {
-            await _http.PostAsync((_options.GoogleUrl ?? "https://oauth2.googleapis.com") + "/revoke", new FormUrlEncodedContent(new Dictionary<string, string> { ["token"] = _old }));
+            FormUrlEncodedContent _form = new FormUrlEncodedContent(new Dictionary<string, string> { ["token"] = _old });
+            await _http.PostAsync((_options.GoogleUrl ?? "https://oauth2.googleapis.com") + "/revoke", _form);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -158,7 +175,7 @@ public class MailLink : IDisposable
 
     /// <summary>
     /// Hands over a finished mail and gives back its id. MailRefusedException means it didn't go out, any other exception means that
-    /// we can't know.
+    /// we can't know. Once it's on its way it can't be cancelled, not even if we're just being stopped.
     /// </summary>
     public async Task<string> Send(byte[] raw, string? threadId, CancellationToken token)
     {
@@ -181,7 +198,6 @@ public class MailLink : IDisposable
         _request.Content = new StringContent(_body.ToJsonString(), Encoding.UTF8, "application/json");
         try
         {
-            //Once it's on its way it has to get there, even if we're just being stopped
             using (HttpResponseMessage _response = await _http.SendAsync(_request, CancellationToken.None))
             {
                 string _text = await _response.Content.ReadAsStringAsync(CancellationToken.None);
@@ -192,17 +208,25 @@ public class MailLink : IDisposable
                 return JsonNode.Parse(_text)!["id"]!.ToString();
             }
         }
-        catch (HttpRequestException ex) when (ex.HttpRequestError is HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError)
+        catch (HttpRequestException ex) when (_isNotEvenThere(ex))
         {
             throw new MailRefusedException(string.Format(Texts.GmailDown, ex.Message));
         }
     }
 
+    private static bool _isNotEvenThere(HttpRequestException ex)
+        => ex.HttpRequestError is HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError;
+
     /// <summary>Path is relative to the Calendar API. Missing and gone are both NotFound, an event deleted twice isn't an error either.</summary>
-    public async Task<HttpStatusCode> Calendar(HttpMethod method, string path, JsonNode? body, CancellationToken token) => (await _calendar(method, path, body, token)).status;
+    public async Task<HttpStatusCode> Calendar(HttpMethod method, string path, JsonNode? body, CancellationToken token)
+        => (await _calendar(method, path, body, token)).status;
 
     public async Task<string> CreateCalendar(string name, string timeZone, CancellationToken token)
-        => (await _calendar(HttpMethod.Post, "calendars", new JsonObject { ["summary"] = name, ["timeZone"] = timeZone }, token)).json!["id"]!.ToString();
+    {
+        JsonObject _new = new JsonObject { ["summary"] = name, ["timeZone"] = timeZone };
+        (HttpStatusCode _, JsonNode? _made) = await _calendar(HttpMethod.Post, "calendars", _new, token);
+        return _made!["id"]!.ToString();
+    }
 
     private async Task<(HttpStatusCode status, JsonNode? json)> _calendar(HttpMethod method, string path, JsonNode? body, CancellationToken token)
     {
@@ -230,7 +254,8 @@ public class MailLink : IDisposable
         _http.Dispose();
     }
 
-    private async Task _finishSignIn(WebApplication page, string back, string verifier, Task<string?> answer, TaskCompletionSource<bool> outcome, CancellationTokenSource clock)
+    private async Task _finishSignIn(WebApplication page, string back, string verifier, Task<string?> answer,
+        TaskCompletionSource<bool> outcome, CancellationTokenSource clock)
     {
         try
         {
@@ -293,7 +318,8 @@ public class MailLink : IDisposable
         Dictionary<string, string> _form = fields.ToDictionary(f => f.name, f => f.value);
         _form["client_id"] = _client!.Value.id;
         _form["client_secret"] = _client.Value.secret;
-        using (HttpResponseMessage _response = await _http.PostAsync((_options.GoogleUrl ?? "https://oauth2.googleapis.com") + "/token", new FormUrlEncodedContent(_form), token))
+        string _url = (_options.GoogleUrl ?? "https://oauth2.googleapis.com") + "/token";
+        using (HttpResponseMessage _response = await _http.PostAsync(_url, new FormUrlEncodedContent(_form), token))
         {
             string _text = await _response.Content.ReadAsStringAsync(token);
             if ((int)_response.StatusCode >= 500) throw new HttpRequestException("Google answered " + (int)_response.StatusCode);

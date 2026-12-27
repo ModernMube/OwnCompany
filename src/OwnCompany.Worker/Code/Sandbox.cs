@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace OwnCompany.Worker.Code;
 
+/// <summary>How the check went. Output is only the end of what it wrote.</summary>
 public record CheckResult(bool IsOk, string Output);
 
 /// <summary>
@@ -18,6 +19,9 @@ public class Sandbox
 
     /// <summary>Makes the check the head of a process group of its own, so all of it can be measured and stopped in one go.</summary>
     private const string _group = "use POSIX (); POSIX::setsid(); exec { $ARGV[0] } @ARGV; exit 127";
+
+    /// <summary>The output goes into a file, so whatever the check leaves running can't hold us up.</summary>
+    private const string _shell = "exec >\"$0\" 2>&1 </dev/null; ulimit -c 0; ulimit -f 8388608; eval \"$1\"";
 
     /// <summary>What the usual toolchains need from the owner's folder. Read only, and there are no passwords in these.</summary>
     private static readonly string[] _toolchains = { ".nuget/packages", ".dotnet", ".cargo/bin", ".cargo/registry", ".cargo/git", ".cargo/config.toml", ".rustup", "go/pkg" };
@@ -33,9 +37,14 @@ public class Sandbox
         try
         {
             string _output = Path.Combine(_temp, "check-output");
-            ProcessStartInfo _info = new ProcessStartInfo("/usr/bin/perl") { WorkingDirectory = folder, UseShellExecute = false };
-            //Into a file, so whatever the check leaves running can't hold us up
-            foreach (string _arg in new[] { "-e", _group, "/usr/bin/sandbox-exec", "-p", _walls(_real(folder), _temp), "/bin/sh", "-c", "exec >\"$0\" 2>&1 </dev/null; ulimit -c 0; ulimit -f 8388608; eval \"$1\"", _output, command }) _info.ArgumentList.Add(_arg);
+            string[] _args =
+            {
+                "-e", _group,
+                "/usr/bin/sandbox-exec", "-p", _walls(_real(folder), _temp),
+                "/bin/sh", "-c", _shell, _output, command
+            };
+            ProcessStartInfo _info = new ProcessStartInfo("/usr/bin/perl", _args);
+            _info.WorkingDirectory = folder;
             _setEnvironment(_info, _temp);
             using (Process _check = Process.Start(_info)!)
             {
@@ -48,7 +57,8 @@ public class Sandbox
                 }
                 token.ThrowIfCancellationRequested();
                 string _text = _tail(_output);
-                return _stopped == null ? new CheckResult(_check.ExitCode == 0, _text == "" ? $"exit code {_check.ExitCode}" : _text) : new CheckResult(false, _text + $"\n[{_stopped}]");
+                if (_stopped != null) return new CheckResult(false, _text + $"\n[{_stopped}]");
+                return new CheckResult(_check.ExitCode == 0, _text == "" ? $"exit code {_check.ExitCode}" : _text);
             }
         }
         finally
@@ -77,13 +87,20 @@ public class Sandbox
         {
             string[] _lines = _list.StandardOutput.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
             _list.WaitForExit();
-            return _lines.Select(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Where(c => c[0] == group.ToString()).Sum(c => long.Parse(c[1])) / 1024;
+            long _sum = 0;
+            foreach (string _line in _lines)
+            {
+                string[] _cells = _line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (_cells[0] == group.ToString()) _sum += long.Parse(_cells[1]);
+            }
+            return _sum / 1024;
         }
     }
 
     [DllImport("libc")]
     private static extern int kill(int pid, int signal);
 
+    /// <summary>No servers that would stay behind, and nothing that would want the internet.</summary>
     private static void _setEnvironment(ProcessStartInfo info, string temp)
     {
         string _home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -99,7 +116,6 @@ public class Sandbox
         info.Environment["CARGO_NET_OFFLINE"] = "true";
         info.Environment["GOMODCACHE"] = _home + "/go/pkg/mod";
         info.Environment["GOPROXY"] = "off";
-        //No servers that would stay behind, and nothing that would want the internet
         info.Environment["MSBUILDDISABLENODEREUSE"] = "1";
         info.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
         info.Environment["UseSharedCompilation"] = "false";

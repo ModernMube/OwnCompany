@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using MimeKit.Text;
 using OwnCompany.Worker.Files;
 
@@ -22,7 +23,11 @@ public class WebReader
 
     public WebReader(WorkerOptions options)
     {
-        SocketsHttpHandler _handler = new SocketsHttpHandler { UseCookies = false, UseProxy = false, MaxAutomaticRedirections = 5, AutomaticDecompression = DecompressionMethods.All };
+        SocketsHttpHandler _handler = new SocketsHttpHandler();
+        _handler.UseCookies = false;
+        _handler.UseProxy = false;
+        _handler.MaxAutomaticRedirections = 5;
+        _handler.AutomaticDecompression = DecompressionMethods.All;
         _handler.ConnectCallback = async (context, token) =>
         {
             IPAddress[] _all = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, token);
@@ -48,7 +53,8 @@ public class WebReader
     /// <summary>Throws ArgumentException with the reason if there's nothing to read there.</summary>
     public WebPage Open(string url)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? _uri) || _uri.Scheme is not ("http" or "https") || _uri.UserInfo != "") throw new ArgumentException("not a web address");
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? _uri) || _uri.Scheme is not ("http" or "https") || _uri.UserInfo != "")
+            throw new ArgumentException("not a web address");
         try
         {
             return _open(_uri).GetAwaiter().GetResult();
@@ -68,11 +74,13 @@ public class WebReader
             string _type = _response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() ?? "text/html";
             byte[] _raw = await _read(await _response.Content.ReadAsStreamAsync(_clock.Token), _clock.Token);
             Uri _final = _response.RequestMessage!.RequestUri!;
-            if (_type == "application/pdf" || _raw.AsSpan().StartsWith("%PDF"u8)) return new WebPage(Path.GetFileName(_final.LocalPath), _pdf(_raw), new List<(string text, string url)>());
-            if (!_type.StartsWith("text/") && !_type.Contains("html") && !_type.Contains("xml") && !_type.Contains("json")) throw new ArgumentException($"can't read this kind of file: {_type}");
+            List<(string text, string url)> _noLinks = new List<(string text, string url)>();
+            if (_type == "application/pdf" || _raw.AsSpan().StartsWith("%PDF"u8)) return new WebPage(Path.GetFileName(_final.LocalPath), _pdf(_raw), _noLinks);
+            if (!_type.StartsWith("text/") && !_type.Contains("html") && !_type.Contains("xml") && !_type.Contains("json"))
+                throw new ArgumentException($"can't read this kind of file: {_type}");
 
             string _text = _encoding(_response.Content.Headers.ContentType?.CharSet, _raw).GetString(_raw);
-            return _type.Contains("html") ? ReadHtml(_text, _final) : new WebPage("", _text, new List<(string text, string url)>());
+            return _type.Contains("html") ? ReadHtml(_text, _final) : new WebPage("", _text, _noLinks);
         }
     }
 
@@ -105,10 +113,16 @@ public class WebReader
     /// <summary>The header knows best, then the page itself. Old Hungarian sites are still in 1250 or Latin 2.</summary>
     private static Encoding _encoding(string? charset, byte[] raw)
     {
-        string _name = charset?.Trim('"', '\'') ?? System.Text.RegularExpressions.Regex.Match(Encoding.Latin1.GetString(raw, 0, Math.Min(raw.Length, 2048)), @"charset\s*=\s*[""']?([\w-]+)").Groups[1].Value;
+        string? _name = charset?.Trim('"', '\'');
+        if (_name == null)
+        {
+            string _head = Encoding.Latin1.GetString(raw, 0, Math.Min(raw.Length, 2048));
+            _name = Regex.Match(_head, @"charset\s*=\s*[""']?([\w-]+)").Groups[1].Value;
+        }
+        if (_name == "") return Encoding.UTF8;
         try
         {
-            return _name == "" ? Encoding.UTF8 : CodePagesEncodingProvider.Instance.GetEncoding(_name) ?? Encoding.GetEncoding(_name);
+            return CodePagesEncodingProvider.Instance.GetEncoding(_name) ?? Encoding.GetEncoding(_name);
         }
         catch (ArgumentException)
         {
@@ -140,7 +154,7 @@ public class WebReader
                 if (_name != "a") continue;
                 if (_link != null && Uri.TryCreate(page, _link, out Uri? _to) && _to.Scheme is "http" or "https")
                 {
-                    string _said = string.Join(' ', _text.ToString(_linkStart, _text.Length - _linkStart).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                    string _said = _oneLine(_text.ToString(_linkStart, _text.Length - _linkStart));
                     if (_said != "") _links.Add((_said, _to.GetLeftPart(UriPartial.Query)));
                 }
                 _link = _tag.IsEndTag ? null : _tag.Attributes.FirstOrDefault(a => a.Name.Equals("href", StringComparison.OrdinalIgnoreCase))?.Value;
@@ -152,9 +166,11 @@ public class WebReader
                 else if (_inside == "title" && _title == "") _title = _data.Data.Trim();
             }
         }
-        IEnumerable<string> _lines = _text.ToString().Split('\n').Select(l => string.Join(' ', l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).Where(l => l != "");
+        IEnumerable<string> _lines = _text.ToString().Split('\n').Select(_oneLine).Where(l => l != "");
         return new WebPage(_title, string.Join("\n", _lines), _links.DistinctBy(l => l.url).ToList());
     }
+
+    private static string _oneLine(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>Home networks, this machine, link-local and the like are all out.</summary>
     public static bool IsPublic(IPAddress address)

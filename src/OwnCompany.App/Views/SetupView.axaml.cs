@@ -13,8 +13,9 @@ public partial class SetupView : UserControl
     /// <summary>Google's file goes straight to the worker, which puts it away. The owner can delete the download after.</summary>
     private async void _pickClient(object? sender, RoutedEventArgs e)
     {
-        IReadOnlyList<IStorageFile> _files = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFilePickerAsync(
-            new FilePickerOpenOptions { FileTypeFilter = new[] { new FilePickerFileType("JSON") { Patterns = new[] { "*.json" }, AppleUniformTypeIdentifiers = new[] { "public.json" } } } });
+        FilePickerFileType _json = new FilePickerFileType("JSON") { Patterns = new[] { "*.json" }, AppleUniformTypeIdentifiers = new[] { "public.json" } };
+        FilePickerOpenOptions _options = new FilePickerOpenOptions { FileTypeFilter = new[] { _json } };
+        IReadOnlyList<IStorageFile> _files = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFilePickerAsync(_options);
         if (_files.Count == 0 || DataContext is not SetupViewModel _setup) return;
         try
         {
@@ -28,7 +29,8 @@ public partial class SetupView : UserControl
 
     private async void _pickProject(object? sender, RoutedEventArgs e)
     {
-        IReadOnlyList<IStorageFolder> _folders = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Melyik projekten dolgozhat Bálint?" });
+        FolderPickerOpenOptions _options = new FolderPickerOpenOptions { Title = "Melyik projekten dolgozhat Bálint?" };
+        IReadOnlyList<IStorageFolder> _folders = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFolderPickerAsync(_options);
         if (_folders.Count > 0 && _folders[0].TryGetLocalPath() is { } _path && DataContext is SetupViewModel _setup) _setup.OpenProject(_path);
     }
 
