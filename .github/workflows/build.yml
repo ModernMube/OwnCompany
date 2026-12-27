@@ -1,0 +1,86 @@
+name: Build the program
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest, rid: win-x64 }
+          - { name: macos-arm64, os: macos-latest, rid: osx-arm64 }
+          - { name: linux-x64, os: ubuntu-latest, rid: linux-x64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # Not a single file on purpose, the worker looks for the runtime next to itself.
+      - name: Publish
+        run: |
+          dotnet publish src/OwnCompany.App -c Release -r ${{ matrix.rid }} --self-contained -o out/OwnCompany
+          rm -f out/OwnCompany/*.pdb
+          version=$(dotnet msbuild src/OwnCompany.App -getProperty:Version)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "PACKAGE=OwnCompany-$version-${{ matrix.name }}" >> "$GITHUB_ENV"
+
+      - name: Make the app bundle
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p out/OwnCompany.app/Contents
+          mv out/OwnCompany out/OwnCompany.app/Contents/MacOS
+          cp deploy/Info.plist out/OwnCompany.app/Contents/
+          plutil -replace CFBundleVersion -string "$VERSION" out/OwnCompany.app/Contents/Info.plist
+          plutil -replace CFBundleShortVersionString -string "$VERSION" out/OwnCompany.app/Contents/Info.plist
+          codesign --force --deep --sign - out/OwnCompany.app
+          codesign --verify --deep --strict out/OwnCompany.app
+
+      - name: Pack
+        run: |
+          cd out
+          case "$RUNNER_OS" in
+            Windows) 7z a -bso0 "$PACKAGE.zip" OwnCompany ;;
+            macOS) ditto -c -k --keepParent OwnCompany.app "$PACKAGE.zip" ;;
+            Linux) tar -czf "$PACKAGE.tar.gz" OwnCompany ;;
+          esac
+
+      # The app starts the worker, so if the worker's socket is there, both of them run.
+      - name: Try the package
+        run: |
+          mkdir try && cd try
+          case "$RUNNER_OS" in
+            Windows) 7z x -bso0 "../out/$PACKAGE.zip"; data="$LOCALAPPDATA/OwnCompany"; start="OwnCompany/OwnCompany.App.exe" ;;
+            macOS) ditto -x -k "../out/$PACKAGE.zip" .; codesign --verify --deep --strict OwnCompany.app
+              data="$HOME/Library/Application Support/OwnCompany"; start="OwnCompany.app/Contents/MacOS/OwnCompany.App" ;;
+            Linux) tar -xzf "../out/$PACKAGE.tar.gz"; data="$HOME/.local/share/OwnCompany"; start="xvfb-run -a OwnCompany/OwnCompany.App" ;;
+          esac
+          $start > app.log 2>&1 &
+          app=$!
+          for i in $(seq 1 60); do
+            if [ -e "$data/worker.sock" ]; then break; fi
+            sleep 1
+          done
+          sleep 3
+          cat app.log
+          ls "$data"
+          test -e "$data/worker.sock"
+          kill -0 $app
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: out/OwnCompany-*
+          archive: false
+          if-no-files-found: error
+          retention-days: 90

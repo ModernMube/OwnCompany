@@ -36,6 +36,21 @@ A `SCREENSHOTS=<mappa>` beállítással elmentik, hogyan nézett ki az ablak.
 
 Az `src/Assets` portréi változtatás nélkül épülnek be az alkalmazásba. Ha kicserélsz egyet, elég újrafordítani.
 
+## Futtatható változat
+
+A GitHubon az Actions lapon a „Build the program” sornál a Run workflow gomb fordítja le a programot, magától nem indul el. A futás oldalának alján,
+az Artifacts résznél 90 napig tölthető le a három csomag. Külön telepített .NET nem kell hozzájuk, Claude Code igen.
+
+| Rendszer | Csomag | Mit kell elindítani |
+| --- | --- | --- |
+| Windows (x64) | `OwnCompany-0.1.0-windows-x64.zip` | `OwnCompany.App.exe` |
+| macOS (Apple Silicon) | `OwnCompany-0.1.0-macos-arm64.zip` | `OwnCompany.app` |
+| Linux (x64) | `OwnCompany-0.1.0-linux-x64.tar.gz` | `OwnCompany.App` |
+
+A mappa fájljait együtt kell tartani, mert az alkalmazás a mellette lévő workert indítja el. A verziószám a `Directory.Build.props` fájlból jön.
+A csomagok nincsenek fejlesztői tanúsítvánnyal aláírva, ezért a macOS és a Windows első indításkor figyelmeztet. macOS-en a Rendszerbeállítások
+Adatvédelem és biztonság lapján lehet engedélyezni, Windowson a További információ, majd a Futtatás mindenképpen gombbal.
+
 ## Futtatás egy gépen
 
 ```bash
