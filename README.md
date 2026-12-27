@@ -32,11 +32,7 @@ The tests start the real relay and worker against fake Telegram, Gmail and Claud
 They need `python3` for the stand-in of the Claude Code program.
 Set `SCREENSHOTS=<folder>` to save what the window looked like.
 
-The portraits in `src/Assets` are cut out of their background for the app. After replacing one, run this on a Mac:
-
-```bash
-swift tools/cut-faces.swift src/Assets src/OwnCompany.App/Assets/Faces
-```
+The portraits in `src/Assets` are built into the app as they are. After replacing one, just build again.
 
 ## Run it on one machine
 
@@ -128,6 +124,13 @@ to her answer what was saved. Passwords, keys, card and account numbers are refu
 Style guides are made with the Stílus tanulása button in the Memória: Veronika's from at most 25 sent letters, Bálint's from 8 source files of a folder.
 A guide lands in the Iroda and is only used once it's accepted. After 3 letters where the owner changed the draft, Veronika makes a better version by herself.
 
+## Changing a task that's being worked on
+
+The owner can say what's different at the task on the Munkaterület page, or to Szintia, who passes it on with `work_change`. The change goes to Ádám's task, before anything else
+in his queue and even if the plan is tight. He stops with `work_stop` whoever works for nothing by then, and gives the work out again. Every desk looks once a second if its task is
+still its own (`WorkStore.IsTakenAway`), if not, the Claude Code process is killed. A task thrown away or closed ends the runs under it the same way.
+Bálint goes on from the code he had, the others start over.
+
 ## Research
 
 Lajos searches with Claude Code's own `WebSearch` and opens pages with a tool of ours (`Web/WebReader.cs`). His answer is put together by the program from
@@ -147,6 +150,10 @@ He can run one thing, the check command the owner gave for the project (`dotnet 
 `sandbox-exec`: it can write only into the copy and a temp folder, can't read the owner's folders except the package caches, and has no network. So packages that aren't
 in the cache yet can't be restored, and a `node_modules` that isn't in the repository isn't there. On other systems nothing is run. It stops after `CheckTimeoutMinutes` (10) or above
 `CheckMemoryMb` (8192, looked at twice a second), and whatever it left running is stopped at the end.
+
+The files he made can be downloaded from the task in the Iroda into any folder, one by one or all at once (`Files/WorkFiles.cs`). So can the documents Brigi
+brings out. Nobody writes paths to the owner, Ádám's posts with a path of our own folders in them are refused. Closing the task deletes the copy, so the app
+warns if nothing was downloaded or taken over.
 
 The changes are shown in the Iroda, with how the last check went according to the program. "Átveszem a kódot" puts them into the owner's repository as a new branch,
 `feladat-12`. The branch the owner is on and the files there aren't touched, and nothing is pushed.
@@ -201,9 +208,10 @@ When the app needs something new from the worker, raise `CompanyPaths.ApiVersion
 ## Staying within the Claude plan
 
 The worker follows the 5-hour and the weekly limit of the plan: every run reports them, and in between it asks Claude Code's
-`/usage` every 5 minutes, which costs no tokens. Past `FiveHourStop` (80%) or `WeeklyStop` (90%) only these get started: urgent
+`/usage` every 5 minutes, which costs no tokens. Past `FiveHourStop` (80%) or `WeeklyStop` (80%) only these get started: urgent
 tasks, tasks due before the refill or within two hours after it, and Szintia's answers to the owner. Everything else moves to
 the time of the refill. Both numbers can be changed in `worker.json`. `/keret` on Telegram tells where the plan stands.
+The tokens each colleague used are counted too, but that stops nothing.
 
 ## Why there's no Rust in it
 

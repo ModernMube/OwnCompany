@@ -75,6 +75,22 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <StackPanel Name="FileList" Spacing="8" IsVisible="{Binding HasFiles}">
+              <TextBlock Text="Elkészült fájlok" FontWeight="SemiBold" />
+              <ScrollViewer MaxHeight="260">
+                <ItemsControl ItemsSource="{Binding Files}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <DockPanel Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Content="Letöltés" Tag="{Binding}" Click="_download" Margin="12,0,0,0" />
+                        <TextBlock Text="{Binding Converter={x:Static vm:Words.FileName}}" ToolTip.Tip="{Binding}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                      </DockPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+              <TextBlock Classes="faint" Text="{Binding FilesNote}" TextWrapping="Wrap" />
+            </StackPanel>
             <StackPanel Spacing="10" IsVisible="{Binding HasCode}">
               <TextBlock Text="{Binding CodeTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
               <TextBlock Text="{Binding CodeFacts}" TextWrapping="Wrap" />
@@ -124,7 +140,8 @@
                   </Flyout>
                 </Button.Flyout>
               </Button>
-              <Button Name="TakeButton" Classes="accent" Content="Átveszem a kódot" IsVisible="{Binding HasCode}">
+              <Button Name="DownloadButton" Classes="accent" Content="{Binding DownloadText}" Click="_download" IsVisible="{Binding HasFiles}" />
+              <Button Name="TakeButton" Content="Átveszem a kódot" IsVisible="{Binding HasCode}">
                 <Button.Flyout>
                   <Flyout>
                     <StackPanel Spacing="10" MaxWidth="300">
@@ -141,7 +158,7 @@
               <Button Classes.accent="{Binding IsPlain}" Content="{Binding AnswerText}" Command="{Binding SendAnswerCommand}" IsVisible="{Binding !IsCopy}" />
               <Button Classes="accent" Content="Iktatom új dokumentumként" Command="{Binding KeepCopyCommand}" IsVisible="{Binding IsCopy}" />
               <Button Content="Törlöm a másolatot" Command="{Binding DeleteCopyCommand}" IsVisible="{Binding IsCopy}" />
-              <Button Content="Mentés fájlba" Click="_saveFile" IsVisible="{Binding !IsCopy}" />
+              <Button Content="{Binding SaveText}" Click="_saveFile" IsVisible="{Binding !IsCopy}" />
               <Button Name="RejectButton" Content="Elvetem" IsVisible="{Binding !IsCopy}">
                 <Button.Flyout>
                   <Flyout>

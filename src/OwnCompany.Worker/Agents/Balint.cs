@@ -16,25 +16,27 @@ public class Balint : Colleague
 
     protected override int Minutes => Tools.Options.CodeTimeoutMinutes;
 
-    /// <summary>On a second try he goes on where he left off, unless we were restarted in between.</summary>
+    /// <summary>
+    /// On a second try, or if the task was changed under his hands, he goes on where he left off, unless we were restarted in between.
+    /// </summary>
     protected override async Task<string> Do(WorkItem item, CancellationToken token)
     {
         if (item.Project == null || item.ParentId == null) return await base.Do(item, token);
         try
         {
-            bool _goesOn = _unfinished.Remove(item.Id, out HashSet<string>? _touched);
+            bool _goesOn = _unfinished.Remove(item.ParentId.Value, out HashSet<string>? _touched);
             CodeSpace _space = _code.Enter(item.ParentId.Value, item.Project, !_goesOn);
             if (_goesOn) _space.Touched.UnionWith(_touched!);
-            _unfinished[item.Id] = _space.Touched;
+            _unfinished[item.ParentId.Value] = _space.Touched;
             string _request = $"{Describe(item)}\n\nProject: {item.Project}. ";
-            if (_goesOn) _request += "You have started on it already, git_diff shows how far you got.";
+            if (_goesOn) _request += "You have started on it already, git_diff shows how far you got. The task may have changed since, keep only what fits it.";
             _request += _space.Project.Check == "" ? "\nThere's no command to try it with." : "\nrun_check runs this: " + _space.Project.Check;
 
             CheckResult? _last = null;
             AgentTool[] _mine = _tools(_space, r => _last = r, token);
             string _answer = await Tools.Runner.Run(Staff.Balint, item.Id, new List<Storage.ChatLine>(), _request, _mine, item.IsCareful, token, new RunExtras(MaxSteps: 50));
             bool _isNew = _space.Commit($"{item.Title}\n\nFeladat #{item.ParentId}");
-            _unfinished.Remove(item.Id);
+            _unfinished.Remove(item.ParentId.Value);
             if (!_isNew) return _answer;
             return _answer + "\n\n" + (_last == null ? Texts.CodeNotTried : _last.IsOk ? Texts.CodeCheckOk : Texts.CodeCheckBad);
         }
@@ -42,6 +44,12 @@ public class Balint : Colleague
         {
             throw new AgentFailedException(ex.Message);
         }
+    }
+
+    protected override void GiveUp(WorkItem item, string reason)
+    {
+        if (item.ParentId != null) _unfinished.Remove(item.ParentId.Value);
+        base.GiveUp(item, reason);
     }
 
     private AgentTool[] _tools(CodeSpace space, Action<CheckResult?> checkedAs, CancellationToken token)

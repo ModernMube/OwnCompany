@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets/**" />
+    <AvaloniaResource Include="../Assets/*.png" Link="Assets/Faces/%(Filename)%(Extension)" />
     <ProjectReference Include="../OwnCompany.Core/OwnCompany.Core.csproj" />
     <ProjectReference Include="../OwnCompany.Worker/OwnCompany.Worker.csproj" />
     <PackageReference Include="Avalonia" />

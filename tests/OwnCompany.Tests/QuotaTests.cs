@@ -7,8 +7,8 @@ namespace OwnCompany.Tests;
 public class QuotaTests
 {
     [Theory]
-    [InlineData(85, 20)]
-    [InlineData(20, 95)]
+    [InlineData(80, 20)]
+    [InlineData(20, 80)]
     public async Task Only_urgent_work_runs_near_the_limit(int fiveHour, int weekly)
     {
         await using (Office _office = new Office())

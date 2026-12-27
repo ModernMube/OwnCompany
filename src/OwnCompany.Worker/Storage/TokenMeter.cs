@@ -1,6 +1,6 @@
 namespace OwnCompany.Worker.Storage;
 
-/// <summary>Counts tokens per day so a runaway agent can't eat the budget.</summary>
+/// <summary>Counts tokens per day and colleague, for the owner to see. It stops nothing, that's up to the PlanQuota.</summary>
 public class TokenMeter
 {
     private readonly CompanyDb _db;
@@ -13,8 +13,6 @@ public class TokenMeter
     }
 
     public string Today => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, _options.Zone).ToString("yyyy-MM-dd");
-
-    public bool IsUsedUp => _db.Count("SELECT SUM(Tokens) FROM TokenUsage WHERE Day=$day", ("$day", Today)) >= _options.DailyTokenLimit;
 
     public long SpentToday(string agent)
         => _db.Count("SELECT Tokens FROM TokenUsage WHERE Day=$day AND Agent=$agent", ("$day", Today), ("$agent", agent));

@@ -128,6 +128,18 @@ public class CodeRoom
         return _files.Count == 0 ? null : new CodeWork(_of.Project, _of.Branch, _files, _of.Check, _of.IsCheckOk, _of.CheckOutput);
     }
 
+    /// <summary>Paths of what he wrote for this task, without the ones he deleted.</summary>
+    public List<string> FilesOf(long taskId)
+    {
+        if (_job(taskId) is not { } _of || !Directory.Exists(_gitOf(taskId))) return new List<string>();
+        string _names = GitTool.Run(null, "--git-dir=" + _gitOf(taskId), "diff", "--no-renames", "--diff-filter=d", "--name-only", "-z", _of.Base, _of.Branch);
+        return _names.Split('\0', StringSplitOptions.RemoveEmptyEntries).ToList();
+    }
+
+    /// <summary>One of those, as he handed it in.</summary>
+    public byte[] ReadFile(long taskId, string path)
+        => GitTool.Bytes("--git-dir=" + _gitOf(taskId), "cat-file", "blob", $"{_job(taskId)!.Branch}:{path}");
+
     /// <summary>Puts the branch into the owner's repository. Their files and the branch they're on stay as they are. Returns the name it got.</summary>
     public string HandOver(long taskId)
     {
@@ -188,29 +200,35 @@ public static class GitTool
         "-c", "commit.gpgsign=false",
     };
 
-    public static string Run(string? folder, params string[] args)
+    public static string Run(string? folder, params string[] args) => Encoding.UTF8.GetString(_run(folder, args));
+
+    /// <summary>For files, those can be in any encoding.</summary>
+    public static byte[] Bytes(params string[] args) => _run(null, args);
+
+    private static byte[] _run(string? folder, string[] args)
     {
         ProcessStartInfo _info = new ProcessStartInfo("git", _ownSettings.Concat(args));
         _info.RedirectStandardOutput = true;
         _info.RedirectStandardError = true;
-        _info.StandardOutputEncoding = Encoding.UTF8;
         if (folder != null) _info.WorkingDirectory = folder;
         foreach (string _name in _info.Environment.Keys.Where(k => k.StartsWith("GIT_")).ToList()) _info.Environment.Remove(_name);
         _info.Environment["GIT_CONFIG_GLOBAL"] = "/dev/null";
         _info.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
         _info.Environment["GIT_TERMINAL_PROMPT"] = "0";
         _info.Environment["LC_ALL"] = "C";
+        using (MemoryStream _output = new MemoryStream())
         using (Process _git = Process.Start(_info)!)
         {
             Task<string> _errors = _git.StandardError.ReadToEndAsync();
-            Task<string> _output = _git.StandardOutput.ReadToEndAsync();
+            Task _copying = _git.StandardOutput.BaseStream.CopyToAsync(_output);
             if (!_git.WaitForExit(TimeSpan.FromMinutes(2)))
             {
                 _git.Kill(true);
                 throw new CodeException("git takes too long");
             }
             if (_git.ExitCode != 0) throw new CodeException("git: " + _errors.Result.Trim());
-            return _output.Result;
+            _copying.Wait();
+            return _output.ToArray();
         }
     }
 

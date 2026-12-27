@@ -22,7 +22,7 @@ public class Adam : Desk
         (OfficeItemKind kind, string text)? _post = null;
         (string? to, string? subject, string? answerTo, bool isForOwner) _letter = (null, null, null, false);
 
-        AgentTool[] _tools =
+        List<AgentTool> _tools = new List<AgentTool>
         {
             new AgentTool("work_assign", "Gives a subtask to an available colleague.",
                 new ToolField[]
@@ -37,7 +37,8 @@ public class Adam : Desk
                 input =>
                 {
                     if (_post != null) throw new ArgumentException("you already posted to the office in this run");
-                    if (_before.Count + _subtasks.Count >= _maxSubtasks) throw new ArgumentException("this task has too many subtasks already, use office_post");
+                    int _count = _before.Count(s => s.Status != WorkStatus.Rejected) + _subtasks.Count;
+                    if (_count >= _maxSubtasks) throw new ArgumentException("this task has too many subtasks already, use office_post");
                     StaffMember _who = StaffList.Colleagues.FirstOrDefault(c => c.Id == input.Text("assignee"))
                         ?? throw new ArgumentException($"'{input.Text("assignee")}' is not available");
                     string? _document = input.Optional("document");
@@ -76,6 +77,8 @@ public class Adam : Desk
                         "notice" => OfficeItemKind.Notice,
                         _ => throw new ArgumentException("kind has to be letter, result, question or notice")
                     };
+                    if (_kind != OfficeItemKind.Question && Tools.Work.Subtasks(item.Id).Any(_isOpen))
+                        throw new ArgumentException("somebody is still working on this task. Stop them with work_stop if it isn't needed, or wait for them");
                     if (_kind == OfficeItemKind.ApprovalRequest)
                     {
                         _letter = (input.Optional("to"), input.Optional("subject"), input.Optional("reply_to"), input.Optional("show_first") == "yes");
@@ -84,12 +87,17 @@ public class Adam : Desk
                     string? _number = input.Optional("result_of");
                     if (_kind == OfficeItemKind.Result && _number == null && _isOnlyResearch(_before))
                         throw new ArgumentException("what the researcher found goes over word for word with its sources, use result_of");
-                    _post = (_kind, _number != null ? _resultOf(_before, _number) : input.Text("text"));
+                    string _said = _number != null ? _resultOf(_before, _number) : input.Text("text");
+                    if (_said.Contains(Tools.Options.DataFolder) || _said.Contains(Tools.Options.OfficeFolder))
+                        throw new ArgumentException("there's a path of our own folders in it. The owner downloads the files with a button, write it without the path");
+                    _post = (_kind, _said);
                     return "It goes to the office when you finish this run.";
                 }),
         };
 
-        await Tools.Runner.Run(Staff.Adam, item.Id, new List<ChatLine>(), _describe(item, _before), _tools, false, token);
+        if (_before.Any(_isOpen)) _tools.Insert(0, _stopTool(item));
+
+        await Tools.Runner.Run(Staff.Adam, item.Id, new List<ChatLine>(), _describe(item, _before), _tools.ToArray(), false, token);
 
         if (_post?.kind == OfficeItemKind.ApprovalRequest)
         {
@@ -98,7 +106,26 @@ public class Adam : Desk
         }
         else if (_post != null) Tools.Work.ToOffice(item.Id, _post.Value.kind, Staff.Adam, _post.Value.text);
         else if (_subtasks.Count > 0) Tools.Work.Assign(item, _subtasks);
+        else if (_canGoOn(item, _before)) Tools.Work.LetGoOn(item.Id);
         else throw new AgentFailedException("no decision was made");
+    }
+
+    private AgentTool _stopTool(WorkItem item) => new AgentTool("work_stop",
+        "Stops the colleague who has this subtask, at once. What they did so far is lost, except code.",
+        new ToolField[] { new ToolField("id", "Number of the subtask, digits only") },
+        input =>
+        {
+            if (!long.TryParse(input.Text("id").TrimStart('#'), out long _id) || !Tools.Work.StopSubtask(item, _id, Texts.StoppedByAdam))
+                throw new ArgumentException("no open subtask with this number, it may have finished already");
+            Tools.Audit.Write(Staff.Adam, "stopped_subtask", item.Id, "#" + _id);
+            return $"#{_id} is stopped.";
+        });
+
+    /// <summary>It's fine if he decides nothing while somebody is still at it, or if they got ready while he was thinking.</summary>
+    private bool _canGoOn(WorkItem item, List<WorkItem> before)
+    {
+        if (Tools.Work.Subtasks(item.Id).Any(_isOpen)) return true;
+        return before.Any(s => _isOpen(s) && Tools.Work.Get(s.Id)!.Status == WorkStatus.Closed);
     }
 
     protected override void GiveUp(WorkItem item, string reason)
@@ -113,6 +140,8 @@ public class Adam : Desk
         if (Tools.Code.Projects.All(p => p.Name != wanted)) throw new ArgumentException($"there is no project '{wanted}'. The owner can add one in the settings");
         return wanted;
     }
+
+    private static bool _isOpen(WorkItem item) => item.Status is not (WorkStatus.Closed or WorkStatus.Rejected);
 
     private static bool _isOnlyResearch(List<WorkItem> subtasks)
     {
@@ -153,6 +182,14 @@ public class Adam : Desk
             string _who = _note.Author == Staff.Owner ? "Owner" : _note.Author == Staff.Adam ? "You" : Tools.Staff.NameOf(_note.Author);
             string _said = _seen.TryGetValue(_note.Text, out long _from) ? $"(the result of #{_from})" : _note.Text;
             _text.AppendLine($"{_who}: {_said}");
+        }
+
+        if (subtasks.Any(_isOpen))
+        {
+            string _busy = string.Join(", ", subtasks.Where(_isOpen).Select(s => "#" + s.Id));
+            _text.AppendLine($"\n--- This came while colleagues are at work: {_busy}. What the last line says counts now.");
+            _text.AppendLine("Before anything else stop everyone whose work it makes useless, with work_stop, they burn tokens until then. Then give out the work again with");
+            _text.AppendLine("work_assign, with all the details and the change in them. Leave alone whoever it doesn't concern. If it concerns nobody, just finish without a tool.");
         }
 
         if (Tools.Letters.Get(item.Id) is { } _draft && _notes.All(n => LetterText.Split(n.Text).body != _draft.Body))

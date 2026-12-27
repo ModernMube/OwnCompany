@@ -31,7 +31,9 @@ public class WorkStore
         + "RegistryNo, Attempts, StartAt, Urgent, Postponed, Careful, Project";
     private const string _open = "Status NOT IN ('Closed', 'Rejected')";
     private const string _queued = "CASE WHEN Assignee IN ('adam', 'szintia') THEN 'New' ELSE 'Assigned' END";
-    private const string _canWait = "Urgent=0 AND Assignee<>'szintia' AND (DueAt IS NULL OR DueAt >= $dueBy)";
+
+    /// <summary>Changed means there's news for Ádám while colleagues are still at it, so every minute of waiting is wasted work.</summary>
+    private const string _canWait = "Urgent=0 AND Changed=0 AND Assignee<>'szintia' AND (DueAt IS NULL OR DueAt >= $dueBy)";
     private readonly CompanyDb _db;
 
     public WorkStore(CompanyDb db) { _db = db; }
@@ -53,12 +55,12 @@ public class WorkStore
 
     public List<WorkNote> Notes(long id) => _db.InTransaction(s => NotesIn(s, id));
 
-    /// <summary>Takes the next waiting task of this agent, urgent ones first. With tightUntil set, only what can't wait until then.</summary>
+    /// <summary>Takes this agent's next task, changed and urgent ones first. With tightUntil set, only what can't wait until then.</summary>
     public WorkItem? TakeNext(string agent, DateTime? tightUntil = null)
         => _db.Query($"""
             UPDATE WorkItems SET Status='InProgress', Attempts=Attempts+1
             WHERE Id=(SELECT Id FROM WorkItems WHERE Status IN ('New', 'Assigned') AND Assignee=$agent
-                AND ($dueBy IS NULL OR NOT ({_canWait})) ORDER BY Urgent DESC, Id LIMIT 1)
+                AND ($dueBy IS NULL OR NOT ({_canWait})) ORDER BY Changed DESC, Urgent DESC, Id LIMIT 1)
             RETURNING {_columns}
             """, _read, ("$agent", agent), ("$dueBy", _dueBy(tightUntil))).FirstOrDefault();
 
@@ -84,11 +86,14 @@ public class WorkStore
         => _db.Exec($"UPDATE WorkItems SET Status={_queued}, Attempts=Attempts-$back WHERE Id=$id AND Status='InProgress'",
             ("$back", countAttempt ? 0 : 1), ("$id", id));
 
-    /// <summary>After a crash nobody is working on these any more. Ádám's tasks that wait for a colleague stay as they are.</summary>
+    /// <summary>
+    /// After a crash nobody is working on these any more. Ádám's tasks that wait for a colleague stay as they are, unless there was a
+    /// change he didn't get to the end of.
+    /// </summary>
     public int RecoverInterrupted(string agent)
         => _db.Exec($"""
             UPDATE WorkItems SET Status={_queued} WHERE Status='InProgress' AND Assignee=$agent
-            AND (Assignee<>'adam' OR NOT EXISTS (SELECT 1 FROM WorkItems c WHERE c.ParentId=WorkItems.Id AND c.{_open}))
+            AND (Assignee<>'adam' OR Changed=1 OR NOT EXISTS (SELECT 1 FROM WorkItems c WHERE c.ParentId=WorkItems.Id AND c.{_open}))
             """, ("$agent", agent));
 
     /// <summary>Closes the request, logs the talk and queues the reply.</summary>
@@ -121,8 +126,61 @@ public class WorkStore
                 });
                 _count++;
             }
+            _settle(s, item.Id);
             return true;
         });
+
+    /// <summary>Ádám has nothing to add, whoever is working on it goes on.</summary>
+    public void LetGoOn(long id) => _db.InTransaction(s => _settle(s, id));
+
+    /// <summary>
+    /// The change is dealt with, so the task waits for the colleagues again. If the last of them finished in the meantime, nobody else
+    /// would wake it.
+    /// </summary>
+    private static bool _settle(DbSession s, long id)
+    {
+        s.Exec("UPDATE WorkItems SET Changed=0 WHERE Id=$id AND Status='InProgress'", ("$id", id));
+        _wakeParent(s, id);
+        return true;
+    }
+
+    /// <summary>Ádám takes a part back from a colleague. If they're at it, their desk notices and ends the run.</summary>
+    public bool StopSubtask(WorkItem item, long subtaskId, string reason)
+        => _db.InTransaction(s =>
+        {
+            int _count = s.Exec($"UPDATE WorkItems SET Status='Rejected', OfficeKind=NULL WHERE Id=$id AND ParentId=$parent AND {_open}",
+                ("$id", subtaskId), ("$parent", item.Id));
+            if (_count > 0) _note(s, subtaskId, Staff.Adam, reason);
+            return _count > 0;
+        });
+
+    /// <summary>
+    /// The task is somebody else's to do by now, or nobody's: thrown away, or it got back in the queue because of a change. Whoever is
+    /// still working on it can stop.
+    /// </summary>
+    public bool IsTakenAway(long id) => Get(id)?.Status is null or WorkStatus.New or WorkStatus.Assigned or WorkStatus.Rejected;
+
+    /// <summary>
+    /// The owner wants it differently. Goes to Ádám's task even if it was said about a colleague's part, and he looks at it before anything
+    /// else. Null if there's nothing left to change.
+    /// </summary>
+    public long? Change(long id, string author, string text)
+        => _db.InTransaction<long?>(s =>
+        {
+            WorkItem? _item = _get(s, id);
+            if (_item != null && _item.Assignee != Staff.Adam && _item.ParentId != null) _item = _get(s, _item.ParentId.Value);
+            if (_item is not { Assignee: Staff.Adam }) return null;
+            if (_item.Status == WorkStatus.InOffice) return AnswerIn(s, _item.Id, text, author) ? _item.Id : null;
+            bool _isWaiting = _item.Status == WorkStatus.New || _item.Status == WorkStatus.Scheduled && _item.IsPostponed;
+            if (!_isWaiting && _item.Status != WorkStatus.InProgress) return null;
+            s.Exec("UPDATE WorkItems SET Status='New', Attempts=0 WHERE Id=$id AND Status='InProgress'", ("$id", _item.Id));
+            _markChanged(s, _item.Id);
+            _note(s, _item.Id, author, text);
+            return _item.Id;
+        });
+
+    private static void _markChanged(DbSession s, long id)
+        => s.Exec($"UPDATE WorkItems SET Changed=EXISTS(SELECT 1 FROM WorkItems c WHERE c.ParentId=$id AND c.{_open}) WHERE Id=$id", ("$id", id));
 
     /// <summary>A colleague is done. If that was the last open part, the task goes back to Ádám.</summary>
     public bool FinishSubtask(WorkItem item, string result)
@@ -134,13 +192,16 @@ public class WorkStore
             return true;
         });
 
-    /// <summary>A colleague gave up. The question goes to the owner right away, on the main task.</summary>
+    /// <summary>
+    /// A colleague gave up. The question goes to the owner right away, on the main task. If Ádám has a change on his desk, he sees it there.
+    /// </summary>
     public bool FailSubtask(WorkItem item, string reason, string question)
         => _db.InTransaction(s =>
         {
             if (!_leave(s, item.Id, WorkStatus.InProgress, WorkStatus.Rejected)) return false;
             _note(s, item.Id, item.Assignee!, reason);
-            if (item.ParentId != null) _toOffice(s, item.ParentId.Value, OfficeItemKind.Question, Staff.Adam, question);
+            bool _isChanged = s.Count("SELECT COUNT(*) FROM WorkItems WHERE Id=$id AND Changed=1", ("$id", item.ParentId)) > 0;
+            if (item.ParentId != null && !_isChanged) _toOffice(s, item.ParentId.Value, OfficeItemKind.Question, Staff.Adam, question);
             return true;
         });
 
@@ -172,10 +233,13 @@ public class WorkStore
         _add(s, new NewWork(_text, "", "reminder", $"ask:{id}:{_when:yyyyMMddHHmmssfff}") { Status = WorkStatus.Scheduled, DueAt = _when });
     }
 
-    /// <summary>Goes through Registry.Accept, an accepted result is a document too.</summary>
+    /// <summary>Goes through Registry.Accept, an accepted result is a document too. Parts still being worked on are of no use any more.</summary>
     internal static bool Accept(DbSession s, long id)
     {
         if (!_leave(s, id, WorkStatus.InOffice, WorkStatus.Closed)) return false;
+        s.Exec($"""
+            UPDATE WorkItems SET Status='Rejected' WHERE ParentId=(SELECT Id FROM WorkItems WHERE Id=$id AND Assignee='adam') AND {_open}
+            """, ("$id", id));
         _dropReminder(s, id);
         return true;
     }
@@ -187,12 +251,13 @@ public class WorkStore
     public bool Answer(long id, string text) => _db.InTransaction(s => AnswerIn(s, id, text));
 
     /// <summary>What to do with a changed copy is for the program to carry out, there's nobody to answer.</summary>
-    internal static bool AnswerIn(DbSession s, long id, string text)
+    internal static bool AnswerIn(DbSession s, long id, string text, string author = Staff.Owner)
     {
         int _count = s.Exec("UPDATE WorkItems SET Status='New', OfficeKind=NULL, Attempts=0 WHERE Id=$id AND Status='InOffice' AND SourceType<>'copy'", ("$id", id));
         if (_count == 0) return false;
         _dropAsking(s, id);
-        _note(s, id, Staff.Owner, text);
+        _markChanged(s, id);
+        _note(s, id, author, text);
         return true;
     }
 
@@ -419,11 +484,12 @@ public class WorkStore
             """, ("$id", id));
 
     private static bool _leave(DbSession s, long id, WorkStatus from, WorkStatus to)
-        => s.Exec("UPDATE WorkItems SET Status=$to, OfficeKind=NULL WHERE Id=$id AND Status=$from", ("$to", to), ("$id", id), ("$from", from)) > 0;
+        => s.Exec("UPDATE WorkItems SET Status=$to, OfficeKind=NULL, Changed=0 WHERE Id=$id AND Status=$from",
+            ("$to", to), ("$id", id), ("$from", from)) > 0;
 
     private static void _wakeParent(DbSession s, long? parentId)
         => s.Exec($"""
-            UPDATE WorkItems SET Status='New', Attempts=0 WHERE Id=$id AND Assignee='adam' AND Status='InProgress'
+            UPDATE WorkItems SET Status='New', Attempts=0 WHERE Id=$id AND Assignee='adam' AND Status='InProgress' AND Changed=0
             AND NOT EXISTS (SELECT 1 FROM WorkItems c WHERE c.ParentId=$id AND c.{_open})
             """, ("$id", parentId));
 

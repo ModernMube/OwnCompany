@@ -255,6 +255,21 @@ public class Szintia : Desk
                     return _new.StartAt == null ? _stored : _stored + ", starts " + Tools.Time.Show(_new.StartAt);
                 }),
 
+            new AgentTool("work_change", "Tells the manager what the owner wants differently in a task that isn't finished. Whoever works on it for nothing is stopped.",
+                new ToolField[]
+                {
+                    new ToolField("id", "Task number, digits only"),
+                    new ToolField("text", "What changes, with every detail the owner gave, in Hungarian"),
+                },
+                input =>
+                {
+                    long? _changed = null;
+                    if (long.TryParse(input.Text("id").TrimStart('#'), out long _id)) _changed = Tools.Work.Change(_id, Staff.Szintia, input.Text("text"));
+                    if (_changed == null) throw new ArgumentException("this task can't be changed, it's finished, timed, or not the manager's. See work_list");
+                    Tools.Audit.Write(Staff.Szintia, "changed", _changed, input.Text("text"));
+                    return $"The manager gets it, on task #{_changed}.";
+                }),
+
             new AgentTool("reminder_create", "Sets a one-time reminder. It arrives on Telegram at the given time, even if the main machine is off.",
                 new ToolField[]
                 {

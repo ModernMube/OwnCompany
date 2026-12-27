@@ -57,6 +57,10 @@ public class CodeTests : IDisposable
             Assert.Equal(("demo", "feladat-1", OperatingSystem.IsMacOS() ? true : null), (_code.Project, _code.Branch, _code.IsCheckOk));
             Assert.Equal(new[] { ("hello.txt", 1, 1), ("src/uj.txt", 1, 0) }, _code.Files.Select(f => (f.Path, f.Added, f.Removed)));
             Assert.Contains("+hello", _code.Files[0].Diff);
+            Assert.Equal(new[] { "hello.txt", "src/uj.txt" }, (await _client.Details(1))!.Files);
+            Assert.Equal("hello\r\nvilág\r\n", System.Text.Encoding.UTF8.GetString((await _client.WorkFile(1, "hello.txt")).content!));
+            foreach (string _bad in new[] { ".env", ".gitignore", "../work/hello.txt", "/etc/hosts" })
+                Assert.Equal(Texts.WorkFileGone, (await _client.WorkFile(1, _bad)).problem);
             if (OperatingSystem.IsMacOS()) Assert.Contains("sikeresen lefutott", _office.Work.Notes(1).Last().Text);
 
             _git("branch", "feladat-1");
@@ -125,6 +129,23 @@ public class CodeTests : IDisposable
             CodeSpace _next = _roomOf(_office).Enter(1, "demo", true);
             Assert.True(File.Exists(Path.Combine(_next.Work, "kész.txt")));
             Assert.False(File.Exists(Path.Combine(_next.Work, "félkész.txt")));
+        }
+    }
+
+    [Fact]
+    public async Task Files_come_out_byte_for_byte_and_deleted_ones_dont()
+    {
+        await using (Office _office = new Office())
+        {
+            CodeSpace _space = _enter(_office, "");
+            byte[] _odd = { 0, 255, 13, 10, 200 };
+            File.WriteAllBytes(Path.Combine(_space.Work, "kép és hang.bin"), _odd);
+            _space.Touched.Add("kép és hang.bin");
+            _space.Delete("hello.txt");
+            Assert.Empty(_roomOf(_office).FilesOf(1));
+            Assert.True(_space.Commit("x"));
+            Assert.Equal(new[] { "kép és hang.bin" }, _roomOf(_office).FilesOf(1));
+            Assert.Equal(_odd, _roomOf(_office).ReadFile(1, "kép és hang.bin"));
         }
     }
 

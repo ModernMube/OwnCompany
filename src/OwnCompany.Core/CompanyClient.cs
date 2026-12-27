@@ -66,10 +66,21 @@ public class CompanyClient : IDisposable
 
     public async Task Request(OwnerRequest request) => (await _http.PostAsJsonAsync("/work", request)).EnsureSuccessStatusCode();
 
+    /// <summary>One of the files the colleagues made for this task. Problem says why there's none.</summary>
+    public async Task<(byte[]? content, string? problem)> WorkFile(long id, string name)
+    {
+        HttpResponseMessage _response = await _patient.GetAsync($"/work/{id}/file?name={Uri.EscapeDataString(name)}");
+        if (_response.StatusCode == System.Net.HttpStatusCode.BadRequest) return (null, await _response.Content.ReadFromJsonAsync<string>());
+        return (await _response.EnsureSuccessStatusCode().Content.ReadAsByteArrayAsync(), null);
+    }
+
     /// <summary>These four say false when the task has moved on in the meantime.</summary>
     public async Task<bool> Accept(long id) => _done(await _http.PostAsync($"/work/{id}/accept", null));
 
     public async Task<bool> Answer(long id, string text) => _done(await _http.PostAsJsonAsync($"/work/{id}/answer", new OwnerAnswer(text)));
+
+    /// <summary>For a task that's being worked on. Ádám stops whoever works on it for nothing.</summary>
+    public async Task<bool> Change(long id, string text) => _done(await _http.PostAsJsonAsync($"/work/{id}/change", new OwnerAnswer(text)));
 
     public async Task<bool> Cancel(long id) => _done(await _http.PostAsync($"/work/{id}/cancel", null));
 

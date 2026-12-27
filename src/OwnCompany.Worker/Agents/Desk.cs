@@ -29,7 +29,7 @@ public record DeskTools(
 
 /// <summary>
 /// An agent's desk: takes their tasks one at a time, watches the clock, and sorts out what to do when it goes wrong.
-/// A failed task gets a second try, after that GiveUp decides.
+/// A failed task gets a second try, after that GiveUp decides. If it's taken away meanwhile, the run ends, so it costs no more tokens.
 /// </summary>
 public abstract class Desk : BackgroundService
 {
@@ -70,9 +70,15 @@ public abstract class Desk : BackgroundService
         using (CancellationTokenSource _clock = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
             _clock.CancelAfter(TimeSpan.FromMinutes(Minutes));
+            Task _watching = _watch(item.Id, _clock);
             try
             {
                 await Handle(item, _clock.Token);
+                return TimeSpan.Zero;
+            }
+            catch (Exception) when (!token.IsCancellationRequested && Tools.Work.IsTakenAway(item.Id))
+            {
+                Tools.Audit.Write(_agent, "stopped", item.Id, "");
                 return TimeSpan.Zero;
             }
             catch (AgentFailedException ex)
@@ -95,6 +101,26 @@ public abstract class Desk : BackgroundService
                 Tools.Work.PutBack(item.Id, false);
                 return TimeSpan.FromSeconds(30);
             }
+            finally
+            {
+                _clock.Cancel();
+                await _watching;
+            }
+        }
+    }
+
+    private async Task _watch(long id, CancellationTokenSource clock)
+    {
+        using (PeriodicTimer _timer = new PeriodicTimer(TimeSpan.FromSeconds(1)))
+        {
+            try
+            {
+                while (await _timer.WaitForNextTickAsync(clock.Token))
+                {
+                    if (Tools.Work.IsTakenAway(id)) clock.Cancel();
+                }
+            }
+            catch (OperationCanceledException) { }
         }
     }
 

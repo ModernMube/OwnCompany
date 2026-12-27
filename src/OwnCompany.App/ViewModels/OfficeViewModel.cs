@@ -10,8 +10,10 @@ public partial class OfficeViewModel : ObservableObject
 {
     private readonly CompanyClient _client;
     private readonly Func<Task> _refresh;
+    private readonly HashSet<long> _downloaded = new HashSet<long>();
     private bool _isRefilling;
     private long _shown;
+    private long _warned;
 
     [ObservableProperty] private List<WorkCard> _waiting = new List<WorkCard>();
     [ObservableProperty] private string _statement = "";
@@ -35,8 +37,14 @@ public partial class OfficeViewModel : ObservableObject
     private OutgoingLetter? _letter;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasCode), nameof(IsMailable), nameof(IsPlainResult), nameof(CodeTitle), nameof(CodeFacts), nameof(TakeQuestion), nameof(AcceptText))]
+    [NotifyPropertyChangedFor(nameof(HasCode), nameof(IsMailable), nameof(IsPlainResult), nameof(CodeTitle), nameof(CodeFacts))]
+    [NotifyPropertyChangedFor(nameof(TakeQuestion), nameof(AcceptText), nameof(FilesNote))]
     private CodeWork? _code;
+
+    /// <summary>What the colleagues made or brought out for this task.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFiles), nameof(DownloadText), nameof(SaveText), nameof(FilesNote))]
+    private List<string> _files = new List<string>();
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LetterNote), nameof(SendQuestion))]
@@ -67,6 +75,11 @@ public partial class OfficeViewModel : ObservableObject
     public bool IsPlainResult => IsResult && !HasCode;
 
     public bool HasCode => Code != null;
+    public bool HasFiles => Files.Count > 0;
+    public string DownloadText => Files.Count > 1 ? $"Mind letöltése ({Files.Count})" : "Letöltés";
+    public string SaveText => HasFiles ? "Szöveg mentése" : "Mentés fájlba";
+    public string FilesNote => HasCode ? "A mappát te választod ki. A feladat lezárása után ezek a fájlok törlődnek a cégtől." : "A mappát te választod ki.";
+
     public string CodeTitle => $"Kód: {Code?.Project}, {Code?.Files.Count} fájl változott";
     public string CodeFacts
     {
@@ -190,12 +203,82 @@ public partial class OfficeViewModel : ObservableObject
         Document = null;
         Letter = null;
         Code = null;
+        Files = new List<string>();
+        _warned = 0;
+        IsOpening = true;
         await _keeping;
         await _load();
+        if (_shown == value.Item.Id) IsOpening = false;
     }
 
+    /// <summary>The picked task is still being fetched.</summary>
+    public bool IsOpening { get; private set; }
+
+    /// <summary>Closing a task throws away the files made for it, so if nobody has them yet, it takes a second click.</summary>
     [RelayCommand]
-    private Task Accept() => _act(id => _client.Accept(id));
+    private async Task Accept()
+    {
+        long _id = Selected?.Item.Id ?? 0;
+        if (HasCode && HasFiles && _warned != _id && !_downloaded.Contains(_id))
+        {
+            _warned = _id;
+            Message = "Ezeket a fájlokat még nem töltötted le, és lezáráskor törlődnek. Ha nincs rájuk szükséged, kattints még egyszer.";
+            return;
+        }
+        await _act(id => _client.Accept(id));
+    }
+
+    /// <summary>Copies the files into the folder the owner picked, all of them if there's no name. Nothing there is written over.</summary>
+    public async Task Download(string folder, string? name)
+    {
+        if (Selected == null) return;
+        long _id = Selected.Item.Id;
+        List<string> _wanted = name == null ? Files : new List<string> { name };
+        string _shared = _sharedFolder(_wanted);
+        List<string> _saved = new List<string>();
+        try
+        {
+            foreach (string _file in _wanted)
+            {
+                (byte[]? _content, string? _problem) = await _client.WorkFile(_id, _file);
+                if (_content == null)
+                {
+                    Message = $"{Path.GetFileName(_file)}: {_problem}";
+                    return;
+                }
+                string _path = _freePath(Path.Combine(folder, _file[_shared.Length..]));
+                Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+                await File.WriteAllBytesAsync(_path, _content);
+                _saved.Add(Path.GetFileName(_path));
+            }
+            if (name == null || Files.Count == 1) _downloaded.Add(_id);
+            Message = _saved.Count == 1 ? $"Letöltve: {_saved[0]}, ide: {folder}" : $"{_saved.Count} fájl letöltve ide: {folder}";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            Message = "Nem sikerült a letöltés, a háttérprogram nem válaszol.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Message = "Nem sikerült menteni: " + ex.Message;
+        }
+    }
+
+    private static string _freePath(string wanted)
+    {
+        string _path = wanted;
+        string _start = Path.Combine(Path.GetDirectoryName(wanted)!, Path.GetFileNameWithoutExtension(wanted));
+        for (int i = 2; File.Exists(_path); i++) _path = $"{_start} ({i}){Path.GetExtension(wanted)}";
+        return _path;
+    }
+
+    /// <summary>The folder they're all in, with the slash. Only what's below it is worth making again.</summary>
+    private static string _sharedFolder(List<string> files)
+    {
+        string _shared = files[0][..(files[0].LastIndexOf('/') + 1)];
+        while (!files.All(f => f.StartsWith(_shared, StringComparison.Ordinal))) _shared = _shared[..(_shared.TrimEnd('/').LastIndexOf('/') + 1)];
+        return _shared;
+    }
 
     [RelayCommand(CanExecute = nameof(CanAnswer))]
     private Task SendAnswer() => _act(async id =>
@@ -304,6 +387,8 @@ public partial class OfficeViewModel : ObservableObject
             if (_id != Selected?.Item.Id) return;
             _takeLetter(_details?.Letter);
             Code = _details?.Code;
+            List<string> _made = _details?.Files ?? new List<string>();
+            if (!_made.SequenceEqual(Files)) Files = _made;
             List<WorkNote> _said = _details?.Notes ?? new List<WorkNote>();
             WorkNote? _last = _said.LastOrDefault();
             if (IsLetter && _last != null && _last.Author != Staff.Owner && _last.Text.StartsWith(Letter!.Body)) _said.Remove(_last);

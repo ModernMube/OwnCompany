@@ -26,6 +26,7 @@ public class CompanyDb : Db
             Postponed INTEGER NOT NULL DEFAULT 0,
             Careful INTEGER NOT NULL DEFAULT 0,
             Project TEXT,
+            Changed INTEGER NOT NULL DEFAULT 0,
             UNIQUE(SourceType, SourceRef));
         CREATE INDEX IF NOT EXISTS IX_WorkItems_Status ON WorkItems(Status, Assignee);
 
@@ -173,6 +174,11 @@ public class CompanyDb : Db
             Account TEXT NOT NULL,
             At TEXT NOT NULL);
 
+        CREATE TABLE IF NOT EXISTS WorkFiles(
+            WorkItemId INTEGER NOT NULL REFERENCES WorkItems(Id),
+            RegistryId INTEGER NOT NULL REFERENCES Registry(Id),
+            PRIMARY KEY(WorkItemId, RegistryId));
+
         CREATE TABLE IF NOT EXISTS Copies(
             Id INTEGER PRIMARY KEY AUTOINCREMENT,
             RegistryId INTEGER NOT NULL REFERENCES Registry(Id),
@@ -256,6 +262,7 @@ public class CompanyDb : Db
         _addColumn("WorkItems", "Postponed", "INTEGER NOT NULL DEFAULT 0");
         _addColumn("WorkItems", "Careful", "INTEGER NOT NULL DEFAULT 0");
         _addColumn("WorkItems", "Project", "TEXT");
+        _addColumn("WorkItems", "Changed", "INTEGER NOT NULL DEFAULT 0");
         _addColumn("Letters", "MandateId", "INTEGER REFERENCES Mandates(Id)");
         _addColumn("Letters", "Held", "TEXT");
         Exec(_mandated);

@@ -217,9 +217,14 @@ public class FileTests
             _office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
             await _client.Request(new OwnerRequest("k", "Vedd elő a szerződést", ""));
             await Office.Until(() => _office.Work.Open().Any(w => w.OfficeKind == OfficeItemKind.Result), "answer");
-            Assert.Contains(_office.Claude.Requests, r => r["messages"]!.ToJsonString().Contains("It is here: "));
+            Assert.DoesNotContain(_office.Claude.Requests, r => r["messages"]!.ToJsonString().Contains(_office.Options.OfficeFolder));
 
-            await _client.Accept(_office.Work.Open().Single(w => w.OfficeKind == OfficeItemKind.Result).Id);
+            long _id = _office.Work.Open().Single(w => w.OfficeKind == OfficeItemKind.Result).Id;
+            string _name = (await _client.Details(_id))!.Files!.Single();
+            Assert.EndsWith("szerzodes.txt", _name);
+            Assert.Equal(_bytes("bérlet").ToArray(), (await _client.WorkFile(_id, _name)).content);
+            Assert.Equal(Texts.WorkFileGone, (await _client.WorkFile(_id, "../" + _name)).problem);
+            await _client.Accept(_id);
             Assert.Empty(await _client.Registry("", direction: DocumentDirection.Out));
         }
     }

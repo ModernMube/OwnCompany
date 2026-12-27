@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using OwnCompany.Core;
+using OwnCompany.Worker.Storage;
 
 namespace OwnCompany.Tests;
 
@@ -136,16 +137,17 @@ public class MessageFlowTests
     }
 
     [Fact]
-    public async Task Daily_limit_stops_the_model_calls()
+    public async Task Many_tokens_alone_stop_nothing()
     {
         await using (Office _office = new Office())
         {
-            await _office.StartRelay();
-            await _office.StartWorker("--Company:DailyTokenLimit=0");
-            _office.Telegram.Write(Office.Owner, "szia");
-            await Office.Until(() => _office.Telegram.Sent.Any(t => t.Contains("tokenkeret")), "budget notice");
-            Assert.Empty(_office.Claude.Requests);
-            Assert.Equal(WorkStatus.New, _office.Work.Get(1)!.Status);
+            new TokenMeter(_office.Db, _office.Options).Add(Staff.Lajos, 50_000_000);
+            _office.UsePlan(79, 79);
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "notice", text = "kész" }));
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+            long _id = _office.Work.Add(new NewWork("Ráér", "", "office", "1") { Assignee = Staff.Adam }).Id;
+            await _office.StartWorker();
+            await Office.Until(() => _office.Work.Get(_id)!.Status == WorkStatus.InOffice, "work done");
         }
     }
 }

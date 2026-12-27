@@ -10,6 +10,7 @@ public static class Words
 {
     public const string DateFormat = "yyyy.MM.dd. HH:mm";
     public static readonly IValueConverter DesksWidth = new FuncValueConverter<int, double>(n => n * 158);
+    public static readonly IValueConverter FileName = new FuncValueConverter<string, string>(p => Path.GetFileName(p) ?? "");
     private static readonly CultureInfo _hungarian = CultureInfo.GetCultureInfo("hu-HU");
 
     private static readonly Dictionary<string, string> _names = new Dictionary<string, string>

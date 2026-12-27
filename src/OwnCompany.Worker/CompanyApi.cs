@@ -16,6 +16,11 @@ public static class CompanyApi
     {
         app.MapGet("/work", (bool finished, WorkStore work) => finished ? work.Open().Concat(work.Finished(300)).ToList() : work.Open());
         app.MapGet("/work/{id}", _details);
+        app.MapGet("/work/{id}/file", async (long id, string name, WorkFiles files) =>
+        {
+            (byte[]? _content, string? _problem) = await files.Read(id, name);
+            return _content == null ? Results.BadRequest(_problem) : Results.Bytes(_content);
+        });
         app.MapGet("/staff", _staff);
         app.MapGet("/version", () => CompanyPaths.ApiVersion);
         app.MapGet("/staff/{id}", (string id, StaffFiles staff, TokenMeter meter, WorkStore work) =>
@@ -60,6 +65,8 @@ public static class CompanyApi
             => _done(room.SettleCopy(id, keep), audit, keep ? "copy_registered" : "copy_deleted", id, ""));
         app.MapPost("/work/{id}/answer", (long id, OwnerAnswer answer, WorkStore work, AuditLog audit)
             => _done(work.Answer(id, answer.Text), audit, "answered", id, answer.Text));
+        app.MapPost("/work/{id}/change", (long id, OwnerAnswer change, WorkStore work, AuditLog audit)
+            => _done(work.Change(id, Staff.Owner, change.Text) != null, audit, "changed", id, change.Text));
         app.MapPost("/work/{id}/cancel", (long id, WorkStore work, AuditLog audit) => _done(work.Cancel(id), audit, "cancelled", id, ""));
         app.MapPut("/work/{id}", (long id, WorkEdit edit, WorkStore work, AuditLog audit) => _done(work.Edit(id, edit), audit, "edited", id, edit.Title));
         _mapLetters(app);
@@ -68,13 +75,14 @@ public static class CompanyApi
         _mapBills(app);
     }
 
-    private static IResult _details(long id, WorkStore work, Registry registry, LetterDesk letters, CodeRoom code)
+    private static IResult _details(long id, WorkStore work, Registry registry, LetterDesk letters, CodeRoom code, WorkFiles files)
     {
         if (work.Get(id) is not { } _item) return Results.NotFound();
         Document? _document = _item.RegistryNo == null ? null : registry.Read(_item.RegistryNo);
         OutgoingLetter? _letter = _item.OfficeKind == OfficeItemKind.ApprovalRequest ? letters.Get(id) : null;
         CodeWork? _code = _item.Status == WorkStatus.InOffice ? code.Show(id) : null;
-        return Results.Ok(new WorkDetails(_item, work.Notes(id), work.Subtasks(id), _document, _letter, _code));
+        List<string>? _files = _item.Status == WorkStatus.InOffice ? files.Of(id) : null;
+        return Results.Ok(new WorkDetails(_item, work.Notes(id), work.Subtasks(id), _document, _letter, _code, _files));
     }
 
     /// <summary>A guide goes into the memory, a result into the registry. Code that wasn't taken over isn't a document of ours.</summary>

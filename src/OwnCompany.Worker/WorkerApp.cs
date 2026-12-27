@@ -71,6 +71,7 @@ public static class WorkerApp
         _builder.Services.AddSingleton<DailyFolder>();
         _builder.Services.AddSingleton<NasLink>();
         _builder.Services.AddSingleton<FileRoom>();
+        _builder.Services.AddSingleton<WorkFiles>();
         _builder.Services.AddHostedService<FileKeeper>();
         _builder.Services.AddHostedService<OutboundGate>();
         _builder.Services.AddHostedService<SshTunnel>();

@@ -120,6 +120,116 @@ public class TaskManagerTests
     }
 
     [Fact]
+    public async Task Change_stops_the_colleague_and_gives_the_work_out_again()
+    {
+        await using (Office _office = new Office())
+        using (CompanyClient _client = _office.Client)
+        {
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Calls("work_assign", _assignDraft));
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+            _office.Claude.VeronikaScript.Enqueue(FakeClaude.Never);
+            await _office.StartWorker();
+            await _client.Request(new OwnerRequest("k", "Meghívó", "Péntekre"));
+            await Office.Until(() => _office.Claude.Requests.Count(_isVeronikas) == 1, "Veronika at work");
+
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "result", text = "Kész" }));
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Calls("work_stop", new { id = "2" }));
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Calls("work_assign", new { assignee = "veronika", title = "Meghívó", details = "Szombatra" }));
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+            _office.Claude.VeronikaScript.Enqueue(FakeClaude.Says("Gyertek szombaton!"));
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "result", text = "Gyertek szombaton!" }));
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+            Assert.True(await _client.Change(2, "Mégis szombat lesz"));
+            await Office.Until(() => _office.Work.Get(1)!.Status == WorkStatus.InOffice, "result");
+
+            Assert.Equal(new[] { WorkStatus.Rejected, WorkStatus.Closed }, _office.Work.Subtasks(1).Select(w => w.Status));
+            Assert.Equal(new[] { "Mégis szombat lesz", "Gyertek szombaton!" }, _office.Work.Notes(1).Select(n => n.Text));
+            Assert.Contains("stopped", new AuditLog(_office.Db).ActionsOf(2));
+            Assert.Contains("tool_failed:office_post", new AuditLog(_office.Db).ActionsOf(1));
+            Assert.Contains(_office.Claude.Requests, r => r["messages"]!.ToJsonString().Contains("colleagues are at work: #2"));
+            Assert.True(await _client.Accept(1));
+            Assert.False(await _client.Change(1, "késő"));
+        }
+    }
+
+    [Fact]
+    public async Task Thrown_away_task_ends_the_run_too()
+    {
+        await using (Office _office = new Office())
+        using (CompanyClient _client = _office.Client)
+        {
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Calls("work_assign", _assignDraft));
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+            _office.Claude.VeronikaScript.Enqueue(FakeClaude.Never);
+            await _office.StartWorker();
+            await _client.Request(new OwnerRequest("k", "Meghívó", ""));
+            await Office.Until(() => _office.Claude.Requests.Count(_isVeronikas) == 1, "Veronika at work");
+            Assert.True(await _client.Cancel(1));
+            await Office.Until(() => new AuditLog(_office.Db).ActionsOf(2).Contains("stopped"), "the end of it");
+            Assert.Empty(_office.Work.Open());
+        }
+    }
+
+    [Fact]
+    public async Task Change_from_Telegram_leaves_alone_who_it_doesnt_concern()
+    {
+        await using (Office _office = new Office())
+        using (CompanyClient _client = _office.Client)
+        {
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Calls("work_assign", _assignDraft));
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+            _office.Claude.VeronikaScript.Enqueue(FakeClaude.Never);
+            await _office.StartRelay();
+            await _office.StartWorker();
+            await _client.Request(new OwnerRequest("k", "Meghívó", ""));
+            await Office.Until(() => _office.Claude.Requests.Count(_isVeronikas) == 1, "Veronika at work");
+
+            _office.Claude.Script.Enqueue(FakeClaude.Calls("work_change", new { id = "1", text = "Nem sürgős" }));
+            _office.Claude.Script.Enqueue(FakeClaude.Says("Szóltam Ádámnak."));
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Says("Mehet tovább."));
+            _office.Telegram.Write(Office.Owner, "A meghívó nem sürgős");
+            await Office.Until(() => _office.Telegram.Sent.Contains("Szóltam Ádámnak."), "answer");
+            await Office.Until(() => _office.Claude.AdamScript.IsEmpty && _office.Work.Get(1)!.Status == WorkStatus.InProgress, "Ádám");
+            await Task.Delay(2500, TestContext.Current.CancellationToken);
+
+            Assert.Equal((Staff.Szintia, "Nem sürgős"), _office.Work.Notes(1).Select(n => (n.Author, n.Text)).Single());
+            Assert.Equal(WorkStatus.InProgress, _office.Work.Get(2)!.Status);
+            Assert.Equal(WorkStatus.InProgress, _office.Work.Get(1)!.Status);
+        }
+    }
+
+    [Fact]
+    public async Task Change_survives_a_restart_and_a_colleague_finishing_under_it()
+    {
+        await using (Office _office = new Office())
+        {
+            WorkStore _work = _office.Work;
+            WorkItem _main = _add(_office, "main");
+            _work.TakeNext(Staff.Adam);
+            List<NewWork> _parts = new List<NewWork>();
+            _parts.Add(new NewWork("a", "", "", "") { Assignee = Staff.Veronika });
+            _parts.Add(new NewWork("b", "", "", "") { Assignee = Staff.Brigi });
+            _work.Assign(_main, _parts);
+            WorkItem _part = _work.TakeNext(Staff.Veronika)!;
+            _add(_office, "other");
+            Assert.Equal(_main.Id, _work.Change(_part.Id, Staff.Owner, "másképp"));
+            Assert.Equal("other", _work.Postpone(DateTime.UtcNow.AddHours(5)).First(w => w.Assignee == Staff.Adam).Title);
+
+            Assert.Equal(_main.Id, _work.TakeNext(Staff.Adam)!.Id);
+            Assert.Equal(1, _work.RecoverInterrupted(Staff.Adam));
+            _work.TakeNext(Staff.Adam);
+            _work.FinishSubtask(_part, "kész");
+            Assert.False(_work.StopSubtask(_main, _part.Id, "x"));
+            Assert.True(_work.StopSubtask(_main, _part.Id + 1, "x"));
+            Assert.Equal(WorkStatus.InProgress, _work.Get(_main.Id)!.Status);
+            _work.LetGoOn(_main.Id);
+            Assert.Equal(WorkStatus.New, _work.Get(_main.Id)!.Status);
+        }
+    }
+
+    private static bool _isVeronikas(System.Text.Json.Nodes.JsonNode request) => request["system"]!.ToString().StartsWith("You are Veronika");
+
+    [Fact]
     public async Task Splitting_stops_at_three_levels()
     {
         await using (Office _office = new Office())

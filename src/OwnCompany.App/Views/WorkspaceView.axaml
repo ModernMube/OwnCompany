@@ -93,6 +93,11 @@
           </DockPanel>
           <TextBlock Classes="faint" Text="{Binding Facts}" TextWrapping="Wrap" />
 
+          <StackPanel Spacing="8" IsVisible="{Binding CanChange}">
+            <TextBlock Classes="faint" Text="Mi változzon?" />
+            <TextBox Text="{Binding Change}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="70" MaxHeight="200" PlaceholderText="Ádám leállítja, amire így nincs szükség, és újra kiadja a munkát" />
+            <Button Classes="accent" Content="Módosítás küldése" Command="{Binding SendChangeCommand}" />
+          </StackPanel>
           <StackPanel Spacing="4"><TextBlock Classes="faint" Text="Cím" /><TextBox Text="{Binding Title}" TextWrapping="Wrap" IsReadOnly="{Binding !CanEdit}" /></StackPanel>
           <StackPanel Spacing="4"><TextBlock Classes="faint" Text="Részletek" /><TextBox Text="{Binding Details}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" MaxHeight="260" IsReadOnly="{Binding !CanEdit}" /></StackPanel>
           <StackPanel Spacing="4"><TextBlock Classes="faint" Text="Határidő" /><TextBox Text="{Binding Due}" PlaceholderText="nincs" IsReadOnly="{Binding !CanEdit}" /></StackPanel>

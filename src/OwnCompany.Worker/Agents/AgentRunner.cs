@@ -66,7 +66,6 @@ public class AgentRunner
     public async Task<string> Run(string agent, long workItemId, List<ChatLine> history, string request, AgentTool[] tools,
         bool isCareful, CancellationToken token, RunExtras? extras = null)
     {
-        if (_meter.IsUsedUp) throw new WorkPausedException($"budget:{_meter.Today}", Texts.BudgetUsedUp);
         if (DateTime.UtcNow < _limitedUntil) throw _limited();
         if ((await _claude.Status(false)).State != ClaudeState.Ready) throw _signedOut();
 

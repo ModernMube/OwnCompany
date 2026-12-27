@@ -1,4 +1,4 @@
-using Avalonia;
+using System.Globalization;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -18,9 +18,6 @@ public class Person
     public Bitmap? Face { get; }
     public string Initial => Face == null ? Name[..1] : "";
 
-    /// <summary>The drawn portraits have some air above the hair, a photo fills the whole circle.</summary>
-    public Thickness FaceMargin { get; } = new Thickness(0, 2.5, 0, 0);
-
     /// <summary>Without a photo they get the portrait that came with the app.</summary>
     public Person(string id, byte[]? photo = null, long faceVersion = 0)
     {
@@ -32,10 +29,9 @@ public class Person
         if (photo != null)
         {
             Face = new Bitmap(new MemoryStream(photo));
-            FaceMargin = new Thickness(0);
             return;
         }
-        Uri _file = new Uri($"avares://OwnCompany.App/Assets/Faces/{id}.png");
+        Uri _file = new Uri($"avares://OwnCompany.App/Assets/Faces/{CultureInfo.InvariantCulture.TextInfo.ToTitleCase(id)}.png");
         if (AssetLoader.Exists(_file)) using (Stream _image = AssetLoader.Open(_file)) Face = new Bitmap(_image);
     }
 

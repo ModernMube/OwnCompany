@@ -57,7 +57,7 @@ public partial class WorkspaceViewModel : ObservableObject
     [ObservableProperty] private bool _withFinished;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSelected), nameof(CanEdit), nameof(IsTimed), nameof(CanCancel), nameof(Facts))]
+    [NotifyPropertyChangedFor(nameof(HasSelected), nameof(CanEdit), nameof(CanChange), nameof(IsTimed), nameof(CanCancel), nameof(Facts))]
     private WorkCard? _selected;
 
     [ObservableProperty] private List<NoteLine> _notes = new List<NoteLine>();
@@ -65,6 +65,7 @@ public partial class WorkspaceViewModel : ObservableObject
     [ObservableProperty] private string _title = "";
     [ObservableProperty] private string _details = "";
     [ObservableProperty] private string _due = "";
+    [ObservableProperty] private string _change = "";
     [ObservableProperty] private string _start = "";
     [ObservableProperty] private bool _isUrgent;
     [ObservableProperty] private string _message = "";
@@ -95,6 +96,18 @@ public partial class WorkspaceViewModel : ObservableObject
 
     public bool HasSelected => Selected != null;
     public bool CanEdit => Selected?.Item.Status is WorkStatus.New or WorkStatus.Assigned or WorkStatus.Scheduled or WorkStatus.InOffice;
+
+    /// <summary>While somebody is on it, what's different now goes to Ádám.</summary>
+    public bool CanChange
+    {
+        get
+        {
+            if (Selected == null || Selected.Item.Status != WorkStatus.InProgress) return false;
+            if (Selected.Item.Assignee == Staff.Adam) return true;
+            return Selected.Item.ParentId != null && Selected.Item.Assignee != Staff.Szintia;
+        }
+    }
+
     public bool IsTimed => Selected?.Item.StartAt != null && Selected.Item.Status == WorkStatus.Scheduled;
     public bool CanCancel => Selected != null && !Selected.IsFinished;
     public string Facts => Selected == null ? ""
@@ -151,6 +164,18 @@ public partial class WorkspaceViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task SendChange()
+    {
+        if (Change.Trim() == "") { Message = "Írd le, mi változott."; return; }
+        await _act(async id =>
+        {
+            bool _isDone = await _client.Change(id, Change.Trim());
+            if (_isDone) Change = "";
+            return _isDone;
+        }, "Ádám megkapta, és leállítja, akinek a munkája feleslegessé vált.");
+    }
+
+    [RelayCommand]
     private Task Cancel() => _act(id => _client.Cancel(id), "Elvetve.");
 
     partial void OnSearchChanged(string value) => _arrange();
@@ -203,6 +228,7 @@ public partial class WorkspaceViewModel : ObservableObject
             Due = card.Item.DueAt?.ToLocalTime().ToString(Words.DateFormat) ?? "";
             Start = card.Item.StartAt?.ToLocalTime().ToString(Words.DateFormat) ?? "";
             IsUrgent = card.Item.IsUrgent;
+            Change = "";
             Message = "";
         }
         try

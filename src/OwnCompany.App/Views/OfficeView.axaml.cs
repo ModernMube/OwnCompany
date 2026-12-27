@@ -19,6 +19,15 @@ public partial class OfficeView : UserControl
         RejectButton.Flyout!.Hide();
     });
 
+    /// <summary>The button in a row is about that file, the one below about all of them.</summary>
+    private async void _download(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not OfficeViewModel _office) return;
+        IReadOnlyList<IStorageFolder> _picked = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFolderPickerAsync(
+            new FolderPickerOpenOptions { Title = "Hová kerüljön?" });
+        if (_picked.Count == 1 && _picked[0].TryGetLocalPath() is { } _folder) await _office.Download(_folder, (sender as Button)?.Tag as string);
+    }
+
     private async void _saveFile(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not OfficeViewModel _office || _office.Selected == null) return;

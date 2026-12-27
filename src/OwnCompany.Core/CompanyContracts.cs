@@ -3,8 +3,12 @@ namespace OwnCompany.Core;
 /// <summary>Something said about a task: a result, a question, the owner's answer.</summary>
 public record WorkNote(long Id, long WorkItemId, string Author, string Text, DateTime At);
 
-/// <summary>A task with everything around it. Document is what it's about, Letter and Code are waiting for the owner's yes.</summary>
-public record WorkDetails(WorkItem Item, List<WorkNote> Notes, List<WorkItem> Subtasks, Document? Document = null, OutgoingLetter? Letter = null, CodeWork? Code = null);
+/// <summary>
+/// A task with everything around it. Document is what it's about, Letter and Code are waiting for the owner's yes. Files are only names,
+/// those can be downloaded.
+/// </summary>
+public record WorkDetails(WorkItem Item, List<WorkNote> Notes, List<WorkItem> Subtasks, Document? Document = null,
+    OutgoingLetter? Letter = null, CodeWork? Code = null, List<string>? Files = null);
 
 /// <summary>One colleague and how busy they are right now. FaceVersion is 0 as long as they have their original portrait.</summary>
 public record StaffStatus(string Id, string Name, string Role, bool IsActive,

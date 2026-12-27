@@ -11,7 +11,6 @@ public static class Texts
     public const string CantProcess = "Ezt a kérést kétszer próbáltam, de nem sikerült feldolgoznom. Megfogalmaznád másképp?";
     public const string CantDecide = "Kétszer nekifutottam, de nem tudtam eldönteni, hogyan tovább. Mit tegyek vele?";
     public const string ColleagueFailed = "{0} kétszer próbálta, de nem sikerült neki: {1}\nPróbáljuk újra, vagy csináljuk másképp?";
-    public const string BudgetUsedUp = "Elfogyott a mai tokenkeret. A kéréseid megvannak, holnap folytatom velük.";
     public const string LimitReached = "Elértük a Claude-előfizetésed keretét. A kéréseid megvannak, {0} után folytatom velük.";
     public const string Postponed = "Fogytán a Claude-előfizetésed kerete, ezért {0} {1} utánra tette, ami várhat. Ha valami mégis sürgős, jelöld annak az alkalmazásban.";
     public const string QuotaLine = "Claude-keret: az 5 órásból {0}, a hetiből {1} fogyott el.";
@@ -66,6 +65,9 @@ public static class Texts
     public const string LetterEmpty = "A levélnek tárgy és szöveg is kell.";
     public const string AnswerTo = "Válasz a(z) {0} számú levélre.";
     public const string ApprovalWaits = "Három napja vár a jóváhagyásodra: {0} (#{1})";
+
+    public const string StoppedByAdam = "Leállítottam, mert közben változott a feladat.";
+    public const string WorkFileGone = "Ez a fájl már nincs meg.";
 
     public const string MandateNone = "Most nincs megbízásom, minden levélhez a te jóváhagyásod kell az Irodában.";
     public const string MandateHelp = "Megbízás adása: /megbizas és hogy hány napra, például /megbizas 7. Így csak válaszlevelet küldhetek, és csak olyannak, akinek innen már írtál, naponta legfeljebb {0} levelet. Mást a Beállításokban adhatsz meg. Visszavonás: /visszavon";

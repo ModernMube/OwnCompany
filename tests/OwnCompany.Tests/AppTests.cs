@@ -183,6 +183,8 @@ public class AppTests
         office.Claude.AdamScript.Enqueue(FakeClaude.Calls("work_assign", new { assignee = "balint", title = "Áfakulcs javítása", details = "27 százalék", project = "webshop" }));
         office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
         office.Claude.BalintScript.Enqueue(FakeClaude.Calls("file_edit", new { path = "Price.cs", old_text = "1.25m", new_text = "1.27m" }));
+        office.Claude.BalintScript.Enqueue(FakeClaude.Calls("file_write", new { path = "docs/terv/uzleti-terv.html", text = "<h1>Terv</h1>" }));
+        office.Claude.BalintScript.Enqueue(FakeClaude.Calls("file_write", new { path = "docs/arak.csv", text = "a;1" }));
         if (OperatingSystem.IsMacOS()) office.Claude.BalintScript.Enqueue(FakeClaude.Calls("run_check", new { }));
         office.Claude.BalintScript.Enqueue(FakeClaude.Says("Az áfakulcs 25 helyett 27 százalék lett. Egyetlen sor változott."));
         office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "result", text = "Kész", result_of = "2" }));
@@ -192,6 +194,20 @@ public class AppTests
         await _until(main, () => main.Office.HasCode, "code in the office");
         window.GetVisualDescendants().OfType<Expander>().Last(e => e.IsEffectivelyVisible).IsExpanded = true;
         _shoot(window, "kod");
+
+        string _mine = Path.Combine(office.Options.DataFolder, "letoltes");
+        Directory.CreateDirectory(_mine);
+        _click(window, "Lezárom átvétel nélkül");
+        await _until(main, () => main.Office.Message.StartsWith("Ezeket a fájlokat még nem töltötted le"), "warning");
+        Assert.Equal(WorkStatus.InOffice, office.Work.Get(1)!.Status);
+        Assert.Equal(new[] { "Price.cs", "docs/arak.csv", "docs/terv/uzleti-terv.html" }, main.Office.Files);
+        for (int i = 0; i < 2; i++) await main.Office.Download(_mine, "docs/terv/uzleti-terv.html");
+        Assert.Equal("Letöltve: uzleti-terv (2).html, ide: " + _mine, main.Office.Message);
+        Assert.Equal(new[] { "uzleti-terv (2).html", "uzleti-terv.html" }, Directory.GetFiles(_mine).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        await main.Office.Download(_mine, null);
+        Assert.Equal("<h1>Terv</h1>", File.ReadAllText(Path.Combine(_mine, "docs/terv/uzleti-terv.html")));
+        Assert.Contains("1.27m", File.ReadAllText(Path.Combine(_mine, "Price.cs")));
+        _shoot(window, "letoltes");
         _click(window, "Átveszem a kódot");
         _shoot(window, "kod-atvetel");
         _click(window, "Igen, átveszem");
@@ -441,6 +457,32 @@ public class AppTests
     });
 
     [Fact]
+    public Task Task_can_be_changed_while_somebody_works_on_it() => _run(async (office, window, main) =>
+    {
+        office.Claude.AdamScript.Enqueue(FakeClaude.Calls("work_assign", new { assignee = "veronika", title = "Szórólap szövege", details = "Tavaszi akció" }));
+        office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+        office.Claude.VeronikaScript.Enqueue(FakeClaude.Never);
+        office.Work.Add(new NewWork("Szórólap a tavaszi akcióhoz", "Április elejére", "office", "1") { Assignee = Staff.Adam });
+        await office.StartWorker();
+        await _until(main, () => office.Work.Get(2)?.Status == WorkStatus.InProgress && main.Workspace.Lanes[1].Cards.Count == 2, "Veronika at work");
+        _click(window, "Munkaterület");
+        await main.Workspace.SelectCommand.ExecuteAsync(main.Workspace.Lanes[1].Cards[1]);
+        await main.Workspace.SendChangeCommand.ExecuteAsync(null);
+        Assert.Equal("Írd le, mi változott.", main.Workspace.Message);
+        main.Workspace.Change = "Mégsem kell, írjatok helyette plakátot.";
+        _shoot(window, "modositas");
+        office.Claude.AdamScript.Enqueue(FakeClaude.Calls("work_stop", new { id = "2" }));
+        office.Claude.AdamScript.Enqueue(FakeClaude.Calls("work_assign", new { assignee = "veronika", title = "Plakát szövege", details = "Tavaszi akció" }));
+        office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+        office.Claude.VeronikaScript.Enqueue(FakeClaude.Never);
+        _click(window, "Módosítás küldése");
+        await _until(main, () => office.Work.Get(3)?.Status == WorkStatus.InProgress && main.Workspace.Lanes[1].Cards.Count == 2, "the new part");
+        await _until(main, () => !main.Workspace.SendChangeCommand.IsRunning, "answer");
+        Assert.Equal(("", WorkStatus.Rejected), (main.Workspace.Change, office.Work.Get(2)!.Status));
+        _shoot(window, "modositas-kesz");
+    });
+
+    [Fact]
     public Task Owner_rewrites_a_colleague() => _run(async (office, window, main) =>
     {
         await office.StartWorker();
@@ -628,7 +670,7 @@ public class AppTests
         await main.SendRequestCommand.ExecuteAsync(null);
         Assert.Equal("Elveszne?", main.NewTitle);
 
-        await office.StartWorker("--Company:DailyTokenLimit=0");
+        await office.StartWorker();
         await main.SendRequestCommand.ExecuteAsync(null);
         Assert.False(main.IsOffline);
         Assert.Equal("Elveszne?", office.Work.Get(1)!.Title);
@@ -683,7 +725,7 @@ public class AppTests
             MainWindow _window = new MainWindow { DataContext = _main };
             _window.Show();
             await test(_office, _window, _main);
-            while (_main.IsBusy) await Task.Delay(20);
+            while (_main.IsBusy || _main.Office.IsOpening) await Task.Delay(20);
             _window.Close();
             return true;
         }

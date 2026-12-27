@@ -14,8 +14,13 @@ public class Brigi : Desk
     private const int _longestExcerpt = 1200;
     private const int _longestSummary = 300;
     private readonly FileRoom _room;
+    private readonly WorkFiles _files;
 
-    public Brigi(DeskTools tools, FileRoom room) : base(Staff.Brigi, tools) { _room = room; }
+    public Brigi(DeskTools tools, FileRoom room, WorkFiles files) : base(Staff.Brigi, tools)
+    {
+        _room = room;
+        _files = files;
+    }
 
     protected override Task Handle(WorkItem item, CancellationToken token) => _isBag(item) ? _sort(item, token) : _find(item, token);
 
@@ -109,13 +114,15 @@ public class Brigi : Desk
                 input => Tools.Registry.Quote(input.Text("no")) is { Length: > 0 } _letter ? _letter.Trim() : throw new ArgumentException("no such number")),
 
             new AgentTool("archive_fetch",
-                "Puts a copy of a document into the owner's folder for today, from the archive if it's there already. Only if the owner wants the document itself.",
+                "Brings out the document itself, from the archive if it's there already, and puts it next to the answer, where the owner can download it. Only if they want to have it.",
                 new ToolField[] { new ToolField("no", "Registry number, like B-2026/0012") },
                 input =>
                 {
                     Document _wanted = Tools.Registry.Read(input.Text("no")) ?? throw new ArgumentException("no such number");
                     FetchedCopy _copy = _room.Fetch(_wanted.Entry).GetAwaiter().GetResult();
-                    return _copy.Path == null ? "It didn't work, tell this to the owner: " + _copy.Problem : "It is here: " + _copy.Path;
+                    if (_copy.Path == null) return "It didn't work, tell this to the owner: " + _copy.Problem;
+                    _files.Attach(item.ParentId ?? item.Id, _wanted.Entry.Id);
+                    return "The owner can download it in the Iroda, next to your answer.";
                 }),
         };
         string _request = $"[now {Tools.Time.Show(DateTime.UtcNow)}]\nTask #{item.Id} from {Tools.Staff.NameOf(Staff.Adam)}: {item.Title}\n\n{item.Details}";
