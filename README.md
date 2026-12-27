@@ -1,238 +1,240 @@
 # OwnCompany
 
-A small company run by software agents. The owner talks to Szintia on Telegram, she passes the work on.
-Ádám hands the tasks out and checks them, and what gets done lands in the owner's office in the desktop app.
-Brigi is the secretary: she registers every document that comes in or goes out and keeps the archive. Phases 0 to 6 of the plan are in.
-Veronika writes, Lajos looks things up, Bálint codes, Zsuzsa keeps the books. A letter only goes out after the owner approved it in the Iroda or if it fits the mandate they gave Szintia, and nothing in here can publish anything yet.
+Egy kis cég, amelyet szoftverügynökök visznek. A tulajdonos Szintiával beszél Telegramon, ő továbbadja a munkát.
+Ádám kiosztja a feladatokat és átnézi az eredményt, ami pedig elkészül, az asztali alkalmazásban a tulajdonos Irodájába kerül.
+Brigi a titkárnő: minden bejövő és kimenő iratot iktat, és rendben tartja az irattárat. A terv 0–6. fázisa kész.
+Veronika ír, Lajos utánanéz a dolgoknak, Bálint kódol, Zsuzsa vezeti a könyvet. Levél csak akkor megy ki, ha a tulajdonos az Irodában jóváhagyta, vagy ha belefér a Szintiának adott megbízásba. Közzétenni itt egyelőre senki nem tud semmit.
 
-| Project | Runs on | Job |
+A funkciókat és a használatot a [webpage](webpage) mappában lévő honlap mutatja be, a kezdőlapja a `webpage/index.html`. Az adatkezelésről a [PRIVACY.md](PRIVACY.md) szól, angolul.
+
+| Projekt | Hol fut | Feladata |
 | --- | --- | --- |
-| `OwnCompany.Core` | both | shared models and the SQLite helper |
-| `OwnCompany.Relay` | VPS | receives and stores Telegram messages, sends replies and reminders |
-| `OwnCompany.Worker` | main machine | task list, audit log, scheduler, mailbox, outgoing gate, registry, archive, and the agents |
-| `OwnCompany.App` | main machine | the owner's window: Iroda (what waits for a decision), Munkaterület (who does what), Iktató (every incoming and outgoing document), Memória (what the company remembers) and Pénzügy (what has to be paid) |
+| `OwnCompany.Core` | mindkettőn | közös modellek és az SQLite-segédosztály |
+| `OwnCompany.Relay` | VPS | fogadja és tárolja a Telegram-üzeneteket, elküldi a válaszokat és az emlékeztetőket |
+| `OwnCompany.Worker` | főgép | feladatlista, eseménynapló, ütemező, postafiók, kimenő kapu, iktató, irattár és maguk az ügynökök |
+| `OwnCompany.App` | főgép | a tulajdonos ablaka: Iroda (ami döntésre vár), Munkaterület (ki min dolgozik), Iktató (minden bejövő és kimenő irat), Memória (amire a cég emlékszik) és Pénzügy (amit ki kell fizetni) |
 
-A message is confirmed to Telegram only after the relay saved it, and marked delivered on the VPS only after the
-worker saved it as a task. The chat id + message id pair is unique in the task list, so a resend changes nothing.
-Replies can go out twice if the VPS dies in the instant between sending and noting it down.
+A relay csak azután igazolja vissza az üzenetet a Telegramnak, hogy elmentette, és a VPS-en csak akkor lesz kézbesített, ha a worker már
+feladatként eltárolta. A chatazonosító és az üzenetazonosító párja egyedi a feladatlistában, így egy újraküldés nem változtat semmin.
+Válasz kétszer is kimehet, ha a VPS éppen a küldés és a feljegyzés közötti pillanatban áll le.
 
-The app talks to the worker over `worker.sock` in the data folder, no network port is opened. The one exception is
-the sign-in to Google, which needs a local port for the few minutes until the browser comes back. Closing the window
-only hides it in the tray, and the worker goes on without it.
+Az alkalmazás az adatmappában lévő `worker.sock` fájlon át beszél a workerrel, hálózati portot nem nyit. Egy kivétel van,
+a Google-bejelentkezés: ahhoz néhány percre helyi port kell, amíg a böngésző visszatér. Az ablak bezárása
+csak a tálcára rejti az alkalmazást, a worker nélküle is dolgozik tovább.
 
-A task that fails twice becomes a question in the office.
+Ha egy feladat kétszer nem sikerül, kérdés lesz belőle az Irodában.
 
-## Build and test
+## Fordítás és tesztek
 
 ```bash
 dotnet test --solution OwnCompany.slnx
 ```
 
-The tests start the real relay and worker against fake Telegram, Gmail and Claude servers, no keys needed.
-They need `python3` for the stand-in of the Claude Code program.
-Set `SCREENSHOTS=<folder>` to save what the window looked like.
+A tesztek az igazi relayt és workert indítják el, hamis Telegram-, Gmail- és Claude-kiszolgálóval szemben, kulcs nem kell hozzájuk.
+A Claude Code programot helyettesítő szkripthez `python3` szükséges.
+A `SCREENSHOTS=<mappa>` beállítással elmentik, hogyan nézett ki az ablak.
 
-The portraits in `src/Assets` are built into the app as they are. After replacing one, just build again.
+Az `src/Assets` portréi változtatás nélkül épülnek be az alkalmazásba. Ha kicserélsz egyet, elég újrafordítani.
 
-## Run it on one machine
+## Futtatás egy gépen
 
 ```bash
 dotnet run --project src/OwnCompany.App
 ```
 
-The app starts the worker by itself and leads through the setup on the first run:
+Az alkalmazás magától elindítja a workert, és első induláskor végigvezet a beállításon:
 
-1. Claude: the agents run in [Claude Code](https://code.claude.com/docs/en/setup), signed in with the owner's own subscription.
-   The app opens the sign-in in the browser. API keys and Console sign-ins on the machine are hidden from it on purpose,
-   and a run is stopped if it would go past the plan's limit for extra money.
-2. Telegram: create a bot with [@BotFather](https://t.me/BotFather) and paste its token. Then send the bot the code the app
-   shows, that's how it learns who the owner is. This step can wait, tasks can be given in the app too.
-3. Gmail and the calendar: can wait too. See below.
-4. The archive on a NAS: can wait as well, documents stay on this machine until then.
+1. Claude: az ügynökök a [Claude Code](https://code.claude.com/docs/en/setup) programban futnak, a tulajdonos saját előfizetésével.
+   A bejelentkezést az alkalmazás a böngészőben nyitja meg. A gépen lévő API-kulcsokat és Console-bejelentkezéseket szándékosan elrejti előle,
+   és leállítja a futást, ha az az előfizetés keretén túl már külön pénzbe kerülne.
+2. Telegram: hozz létre egy botot a [@BotFather](https://t.me/BotFather) segítségével, és illeszd be a tokenjét. Utána küldd el a botnak azt a kódot, amelyet az
+   alkalmazás mutat, ebből tudja meg, ki a tulajdonos. Ez a lépés ráér, feladatot az alkalmazásban is lehet adni.
+3. Gmail és naptár: szintén ráér. Lásd lejjebb.
+4. Irattár a NAS-on: ez is ráér, addig az iratok ezen a gépen maradnak.
 
-The bot token, the Google client, the Google sign-in and the NAS password go into the macOS Keychain (`OwnCompany`), on other systems into a file only the user can read. The setup
-can be opened again with the Beállítások button. The subscription is for the owner's own use: a version made for others
-would need API keys.
+A bot tokenje, a Google-kliens, a Google-bejelentkezés és a NAS jelszava a macOS Kulcskarikába kerül (`OwnCompany` néven), más rendszeren egy olyan fájlba, amelyet csak a felhasználó olvashat. A beállítás
+a Beállítások gombbal később is megnyitható. Az előfizetés a tulajdonos saját használatára szól: egy másoknak készülő változathoz
+API-kulcs kellene.
 
-The worker keeps its data in `~/Library/Application Support/OwnCompany` on macOS. A `worker.json` there overrides
-`appsettings.json`, so personal settings stay out of the repo. Quitting from the tray menu can leave the company working or
-stop it as well. The Leállítás button in the window stops both.
+A worker macOS-en a `~/Library/Application Support/OwnCompany` mappában tartja az adatait. Az ott lévő `worker.json` felülírja az
+`appsettings.json` értékeit, így a személyes beállítások nem kerülnek a repóba. A tálcamenüből úgy is ki lehet lépni, hogy a cég tovább dolgozik, és úgy is, hogy
+az is leáll. Az ablakban a Leállítás gomb mindkettőt leállítja.
 
-## Letters
+## Levelek
 
-Google wants every program to have its own client. The Gmail card in the setup leads through it: a project in the Google Cloud
-Console, the Gmail API and the Google Calendar API turned on, an app for the owner's own use, and a client of the type Desktop app. The downloaded JSON is picked
-in the app, then comes the sign-in in the browser. An External app has to be published too: while it is in Testing, Google
-[ends the sign-in after 7 days](https://developers.google.com/identity/protocols/oauth2#expiration).
+A Google minden programtól saját klienst kér. A beállítás Gmail-kártyája végigvezet rajta: kell egy projekt a Google Cloud
+Console-ban, bekapcsolt Gmail API és Google Calendar API, egy saját használatú alkalmazás és egy Desktop app típusú kliens. A letöltött JSON-t az
+alkalmazásban kell kiválasztani, ezután jön a bejelentkezés a böngészőben. Az External típusú alkalmazást közzé is kell tenni: amíg Testing állapotban van, a Google
+[7 nap után megszünteti a bejelentkezést](https://developers.google.com/identity/protocols/oauth2#expiration).
 
-Of the mailbox the program asks for `gmail.readonly` and `gmail.send`, so it can't delete or label anything. The sorting is kept in our own registry.
-Who signed in before sending existed has to do it once more, until then the letters can be written but not sent.
+A postafiókhoz a program a `gmail.readonly` és a `gmail.send` jogot kéri, tehát törölni és címkézni nem tud. A besorolást a saját iktatónk tárolja.
+Aki még a levélküldés előtt jelentkezett be, annak egyszer újra be kell lépnie, addig a leveleket meg lehet írni, de elküldeni nem.
 
-The worker looks into the mailbox every `MailMinutes` (10), starting from the moment of the sign-in. What Gmail put
-under Promotions, Social or Forums isn't downloaded at all. The rest goes to Brigi ten at a time, and she has no tools while reading
-them, so a letter can't make her do anything. News and ads are dropped after that, only their Gmail id stays so they don't come in
-again. The others get a number like `B-2026/0001`, with the whole mail in `documents` in the data folder.
-A letter and its attachments are one document.
-Letters that need a reply or some action, and those with a deadline, get onto the owner's desk, and a reminder comes a day before the
-deadline. The kind can be changed in the Iktató, Brigi is told about it at that sender's next letter. `/ma` on Telegram lists
-what waits for the owner, also without a model.
+A worker `MailMinutes` (10) percenként néz bele a postafiókba, a bejelentkezés pillanatától kezdve. Amit a Gmail
+a Promotions, a Social vagy a Forums fülre tett, azt le sem tölti. A többit Brigi kapja meg, tízesével, és olvasás közben nincs
+eszköze, így egy levél nem tudja rávenni semmire. A tájékoztatókat és a hirdetéseket ezután eldobja, csak a Gmail-azonosítójuk marad meg, hogy ne jöjjenek be
+újra. A többi levél `B-2026/0001` formájú számot kap, a teljes levél pedig az adatmappa `documents` mappájába kerül.
+Egy levél és a mellékletei együtt egy irat.
+Amelyik levélre válaszolni kell, vagy más teendő van vele, és amelyiknek határideje van, az a tulajdonos asztalára kerül, és egy nappal a határidő
+előtt emlékeztető jön. A besorolást az Iktatóban át lehet írni, Brigi ezt a feladó következő levelénél megkapja. Telegramon a `/ma` felsorolja,
+mi vár a tulajdonosra, ehhez sem kell modell.
 
-## Sending a letter
+## Levélküldés
 
-Veronika writes the draft, Ádám checks it and puts it on the owner's desk as a letter: recipient, subject, text. All three can be changed in the
-Iroda, and the owner can write one alone too. An address has to come from the owner's words, the memory or the registry, a made-up one is refused. A
-draft nobody touched for 72 hours is mentioned once by Szintia.
+Veronika megírja a vázlatot, Ádám átnézi, és levélként a tulajdonos asztalára teszi: címzett, tárgy, szöveg. Az Irodában mindhárom átírható,
+és a tulajdonos egyedül is írhat levelet. A címnek a tulajdonos szavaiból, a memóriából vagy az iktatóból kell származnia, a kitaláltat a program visszautasítja. Ha egy
+vázlathoz 72 óráig senki nem nyúl, Szintia egyszer szóba hozza.
 
-Without a mandate (below) the Elküldöm button is the only approval there is. No agent has a tool for it, and it can't be done from Telegram. What was on the screen at that moment gets a
-`K-` number and is sealed, triggers in the database (`CompanyDb.cs`) don't let it change. `Mail/OutboundGate.cs` sends it, and that's the only place where anything
-leaves from. An answer goes into the conversation of the original letter.
+Megbízás nélkül (lásd lejjebb) az Elküldöm gomb az egyetlen jóváhagyás. Egyik ügynöknek sincs hozzá eszköze, és Telegramról sem lehet megtenni. Ami abban a pillanatban a képernyőn volt, az
+`K-` számot kap és lezárul, az adatbázis triggerei (`CompanyDb.cs`) nem engedik módosítani. A `Mail/OutboundGate.cs` küldi el, innen és csak innen megy ki
+bármi. A válasz az eredeti levél beszélgetésébe kerül.
 
-If Google refuses the letter, it comes back to the desk with the reason. If it isn't clear whether it went out (a timeout, a crash), the gate looks among the sent
-letters, a few times `SentCheckSeconds` (15) apart. It never sends the same approval twice: a letter it can't find comes back too, and the owner decides.
+Ha a Google visszautasítja a levelet, az az okkal együtt visszakerül az asztalra. Ha nem világos, hogy kiment-e (időtúllépés, összeomlás), a kapu megkeresi az elküldött
+levelek között, néhányszor, `SentCheckSeconds` (15) másodperces szünetekkel. Ugyanazt a jóváhagyást soha nem küldi el kétszer: a meg nem talált levél is visszakerül, és a tulajdonos dönt.
 
-Attachments and copies (cc) can't be sent yet.
+Mellékletet és másolatot (cc) még nem lehet küldeni.
 
-### Mandates
+### Megbízás
 
-The owner can let Szintia send letters without the button, in the settings: only replies or new letters too, to the addresses given (or if none is given, to
-anybody the owner has already sent a letter to from here), for at most 30 days, and at most 20 a day. `/megbizas 7` on Telegram gives the narrowest one, replies to known partners
-for 7 days, 5 a day. There's one mandate at a time. "Visszavonom" in the app or `/visszavon` on Telegram ends it at once, and a letter that hasn't left yet comes back to the desk.
+A tulajdonos a beállításokban megengedheti Szintiának, hogy a gomb nélkül küldjön levelet: csak választ vagy új levelet is, a megadott címekre (ha nincs megadva cím, akkor
+bárkinek, akinek a tulajdonos innen már küldött levelet), legfeljebb 30 napig és naponta legfeljebb 20-at. Telegramon a `/megbizas 7` a legszűkebbet adja: válasz ismert partnereknek,
+7 napig, naponta 5. Egyszerre egy megbízás élhet. Az alkalmazásban a „Visszavonom”, Telegramon a `/visszavon` azonnal megszünteti, és az a levél, amelyik még nem ment el, visszakerül az asztalra.
 
-It only replaces the last step: nobody answers a letter unless the owner asked for it. `Storage/MandateStore.cs` decides with plain rules, no model has a say in it and
-no agent has a tool to give one. The letter waits in the Iroda like before, with the reason, if it has more than one recipient, goes elsewhere than
-where the letter came from, has something missing, may have a password or a bank account number in it, was on the owner's desk already, or if that letter was answered once. Ádám can hold one back too, he can't let one through. The
-gate and the database check again that the mandate is alive before the letter leaves. What was sent shows up in the Iroda afterwards, with the full text.
+A megbízás csak az utolsó lépést váltja ki: levélre senki nem válaszol, ha a tulajdonos nem kérte. A `Storage/MandateStore.cs` egyszerű szabályok alapján dönt, ebbe egyik modellnek sincs beleszólása, és
+megbízást adni egyik ügynök sem tud. A levél ugyanúgy az Irodában vár, az okkal együtt, ha nem egy címzettje van, ha máshová menne, mint
+ahonnan a levél jött, ha hiányzik belőle valami, ha jelszó vagy bankszámlaszám lehet benne, ha már járt a tulajdonos asztalán, vagy ha arra a levélre egyszer már ment válasz. Ádám is visszatarthat egy levelet, átengedni nem tud. A
+kapu és az adatbázis a küldés előtt újra ellenőrzi, hogy él-e még a megbízás. Ami kiment, utólag a teljes szövegével megjelenik az Irodában.
 
-## Memory
+## Memória
 
-The rules of the memory are kept by `Storage/MemoryStore.cs` and by triggers in the database, not by prompts. There are three levels:
+A memória szabályait a `Storage/MemoryStore.cs` és az adatbázis triggerei tartatják be, nem a promptok. Három szint van:
 
-| Level | What | Who can write it | When does it go |
+| Szint | Mi kerül bele | Ki írhatja | Mikor tűnik el |
 | --- | --- | --- | --- |
-| Szabály (Core) | rules for everybody or for one colleague, in every prompt, 2000 characters in all | the owner | the owner withdraws it, all its versions stay |
-| Tartós (LongTerm) | facts, habits, corrections, style guides | the owner, or Szintia from the owner's message | only when the owner says so |
-| Átmeneti (ShortTerm) | what matters for some days | same | after 14 days without use |
+| Szabály (Core) | mindenkinek vagy egy munkatársnak szóló szabály, minden promptban benne van, összesen 2000 karakter | a tulajdonos | ha a tulajdonos visszavonja; minden változata megmarad |
+| Tartós (LongTerm) | tények, szokások, javítások, stílus-útmutatók | a tulajdonos, vagy Szintia a tulajdonos üzenetéből | csak ha a tulajdonos kéri |
+| Átmeneti (ShortTerm) | ami néhány napig számít | ugyanők | ha 14 napig nem kellett |
 
-What's forgotten can be brought back for 30 days. A text is never rewritten, a new version takes the place of the old one. A short-term note used in 5
-tasks within 30 days is offered to be kept. Rules are always sent to the colleague, of the rest only what a full-text search finds for
-the task, the owner's habits, and the latest few.
+Az elfelejtett bejegyzést 30 napig vissza lehet hozni. A program szöveget soha nem ír át, a régi helyére új változat kerül. Ha egy átmeneti bejegyzés 30 napon belül 5
+feladathoz kellett, a program felajánlja, hogy maradjon meg. A szabályokat a munkatárs mindig megkapja, a többiből csak azt, amit a teljes szövegű keresés
+a feladathoz talál, a tulajdonos szokásait és a legutóbbi néhányat.
 
-Only Szintia has a tool for saving, and it stops working in a run once she has looked at tasks, those can hold a stranger's words. The program adds
-to her answer what was saved. Passwords, keys, card and account numbers are refused, also from the owner. These commands are carried out without a model:
-`/memoria` (list), `/szabaly` (new rule, or `/szabaly #12` and a new text), `/felejt 12`, `/megjegyez 12` (keep for good).
+Menteni csak Szintiának van eszköze, és az is letiltódik az adott futásban, amint feladatokat nézett meg, mert azokban idegen szövege is lehet. Hogy mi lett elmentve, azt a program
+teszi hozzá a válaszához. Jelszót, kulcsot, kártya- és számlaszámot a tulajdonostól sem fogad el. Ezek a parancsok modell nélkül futnak le:
+`/memoria` (lista), `/szabaly` (új szabály, vagy `/szabaly #12` és az új szöveg), `/felejt 12`, `/megjegyez 12` (maradjon meg végleg).
 
-Style guides are made with the Stílus tanulása button in the Memória: Veronika's from at most 25 sent letters, Bálint's from 8 source files of a folder.
-A guide lands in the Iroda and is only used once it's accepted. After 3 letters where the owner changed the draft, Veronika makes a better version by herself.
+Stílus-útmutató a Memória lap Stílus tanulása gombjával készül: Veronikáé legfeljebb 25 elküldött levélből, Bálinté egy mappa 8 forrásfájljából.
+Az útmutató az Irodába kerül, és csak elfogadás után használják. Ha a tulajdonos 3 levélnél is átírta a vázlatot, Veronika magától készít egy jobb változatot.
 
-## Changing a task that's being worked on
+## Folyamatban lévő feladat módosítása
 
-The owner can say what's different at the task on the Munkaterület page, or to Szintia, who passes it on with `work_change`. The change goes to Ádám's task, before anything else
-in his queue and even if the plan is tight. He stops with `work_stop` whoever works for nothing by then, and gives the work out again. Every desk looks once a second if its task is
-still its own (`WorkStore.IsTakenAway`), if not, the Claude Code process is killed. A task thrown away or closed ends the runs under it the same way.
-Bálint goes on from the code he had, the others start over.
+A tulajdonos a Munkaterületen a feladatnál írhatja be, mi legyen másképp, vagy Szintiának mondja, aki a `work_change` eszközzel adja tovább. A változás Ádám feladatához kerül, és a sorában mindent
+megelőz, akkor is, ha fogytán a keret. Ádám a `work_stop` eszközzel leállítja, aki már hiába dolgozik, és újra kiadja a munkát. Minden munkatárs másodpercenként megnézi, hogy a feladata
+az övé-e még (`WorkStore.IsTakenAway`), ha nem, a program leállítja a Claude Code folyamatát. Az elvetett vagy lezárt feladat ugyanígy véget vet az alatta lévő futásoknak.
+Bálint a már meglévő kódból folytatja, a többiek elölről kezdik.
 
-## Research
+## Kutatás
 
-Lajos searches with Claude Code's own `WebSearch` and opens pages with a tool of ours (`Web/WebReader.cs`). His answer is put together by the program from
-statements that each have a source: the page was opened in that run, the quote is on it word for word, and every number of the statement is in the
-quote. Whatever else he writes is dropped, and without a single proven statement the answer is that he can't tell. What the program can't check is if the
-quote really means what the statement says, and if the page is official enough, so the quotes are shown under the answer.
+Lajos a Claude Code saját `WebSearch` eszközével keres, az oldalakat pedig a mi eszközünkkel nyitja meg (`Web/WebReader.cs`). A válaszát a program rakja össze olyan
+állításokból, amelyeknek forrásuk van: az oldalt abban a futásban megnyitotta, az idézet szó szerint ott áll rajta, és az állítás minden száma benne van az
+idézetben. Minden mást, amit ír, a program eldob, és ha egyetlen igazolt állítás sincs, a válasz az, hogy nem tudja megmondani. Azt a program nem tudja ellenőrizni, hogy az
+idézet tényleg azt jelenti-e, amit az állítás mond, és hogy elég hivatalos-e az oldal, ezért az idézetek ott vannak a válasz alatt.
 
-Only addresses from the search results, the task, or an opened page can be opened, and none on the home network. There's no browser behind it, pages
-that need scripts can't be read.
+Csak a keresési találatokból, a feladatból vagy egy megnyitott oldalról származó címet lehet megnyitni, az otthoni hálózaton lévőt nem. Böngésző nincs mögötte, a
+szkriptet igénylő oldalakat nem tudja elolvasni.
 
-## Code
+## Kód
 
-Bálint works on the git repositories the owner added in the setup. Every task gets its own copy with a branch in the `code` folder of the data folder (`Code/CodeRoom.cs`),
-made from the last commit, so ignored and uncommitted files never get there. The copy is deleted when the task is closed.
+Bálint azokon a git-tárolókon dolgozik, amelyeket a tulajdonos a beállításokban hozzáadott. Minden feladat saját másolatot kap saját ággal az adatmappa `code` mappájában (`Code/CodeRoom.cs`),
+az utolsó commitból, így a figyelmen kívül hagyott és a nem commitolt fájlok soha nem kerülnek oda. A feladat lezárásakor a másolat törlődik.
 
-He can run one thing, the check command the owner gave for the project (`dotnet test`, for example), as often as he wants. `Code/Sandbox.cs` walls it in with macOS'
-`sandbox-exec`: it can write only into the copy and a temp folder, can't read the owner's folders except the package caches, and has no network. So packages that aren't
-in the cache yet can't be restored, and a `node_modules` that isn't in the repository isn't there. On other systems nothing is run. It stops after `CheckTimeoutMinutes` (10) or above
-`CheckMemoryMb` (8192, looked at twice a second), and whatever it left running is stopped at the end.
+Egyetlen dolgot futtathat, azt az ellenőrző parancsot, amelyet a tulajdonos a projekthez megadott (például `dotnet test`), ahányszor csak akarja. A `Code/Sandbox.cs` a macOS
+`sandbox-exec` programjával zárja körbe: csak a másolatba és egy ideiglenes mappába írhat, a tulajdonos mappái közül csak a csomagok gyorsítótárát olvashatja, és nincs hálózata. Ezért azokat a csomagokat, amelyek még
+nincsenek a gyorsítótárban, nem lehet visszaállítani, és a tárolóban nem szereplő `node_modules` sincs ott. Más rendszeren semmi nem fut. Az ellenőrzés `CheckTimeoutMinutes` (10) perc után vagy
+`CheckMemoryMb` (8192, másodpercenként kétszer nézi) fölött leáll, és amit futva hagyott, azt a program a végén leállítja.
 
-The files he made can be downloaded from the task in the Iroda into any folder, one by one or all at once (`Files/WorkFiles.cs`). So can the documents Brigi
-brings out. Nobody writes paths to the owner, Ádám's posts with a path of our own folders in them are refused. Closing the task deletes the copy, so the app
-warns if nothing was downloaded or taken over.
+Az elkészült fájlokat az Irodában, a feladatnál lehet letölteni bármelyik mappába, egyenként vagy egyszerre (`Files/WorkFiles.cs`). Ugyanígy azokat az iratokat is, amelyeket Brigi
+előkeres. Útvonalat senki nem ír a tulajdonosnak, a program visszautasítja Ádám bejegyzését, ha a saját mappáink útvonala van benne. A feladat lezárása törli a másolatot, ezért az alkalmazás
+figyelmeztet, ha a tulajdonos semmit nem töltött le és nem vett át.
 
-The changes are shown in the Iroda, with how the last check went according to the program. "Átveszem a kódot" puts them into the owner's repository as a new branch,
-`feladat-12`. The branch the owner is on and the files there aren't touched, and nothing is pushed.
+A változások az Irodában láthatók, azzal együtt, hogy a program szerint hogyan végződött az utolsó ellenőrzés. Az „Átveszem a kódot” gomb új ágként teszi be őket a tulajdonos tárolójába,
+például `feladat-12` néven. Az az ág, amelyiken a tulajdonos éppen van, és az ott lévő fájlok nem változnak, és a program semmit nem pushol.
 
-## Invoices
+## Számlák
 
-What Brigi sorts as an invoice goes to Zsuzsa by itself, with its readable attachments. She writes it into the books (`Storage/BillBook.cs`), and the program
-checks that the number, the amount and the dates are really in the document. If she can't tell something, she asks in the Iroda. The same invoice only gets in once. A scanned
-invoice has no text in it, so that becomes a question too. Taxes and other payments can be told to Szintia, or written in on the Pénzügy page.
+Amit Brigi számlának sorol be, az magától Zsuzsához kerül, az olvasható mellékleteivel együtt. Ő beírja a könyvbe (`Storage/BillBook.cs`), a program pedig
+ellenőrzi, hogy a szám, az összeg és a dátumok tényleg benne vannak-e az iratban. Ha valamit nem tud megállapítani, az Irodában megkérdezi. Ugyanaz a számla csak egyszer kerül be. A beszkennelt
+számlában nincs szöveg, ezért abból is kérdés lesz. Az adókat és más befizetéseket Szintiának lehet megmondani, vagy a Pénzügy lapon beírni.
 
-Szintia reminds three days before a deadline and on the day after it, and the deadlines are in the Google calendar as well. `/szamlak` on Telegram lists what's
-open, without a model. Nobody here can pay: the owner pays, and marks it on the Pénzügy page. Invoices registered before this existed aren't in the books,
-ask for them by their number.
+Szintia három nappal a határidő előtt és a határidő utáni napon szól, és a határidők a Google-naptárban is ott vannak. Telegramon a `/szamlak` modell nélkül felsorolja, mi van
+nyitva. Fizetni itt senki nem tud: a tulajdonos fizet, és a Pénzügy lapon jelöli. Azok a számlák, amelyeket még e funkció előtt iktattak, nincsenek a könyvben,
+ezeket a számuk alapján lehet kérni.
 
-## Documents
+## Iratok
 
-Everything in the Iktató has a number (`B-` for incoming, `K-` for outgoing), a type, a status, and somebody who has it at the moment.
-The status follows the tasks, by triggers in the database (`CompanyDb.cs`): waiting until the owner says what to do with it, processing while
-there's work on it, closed when all its tasks are. The owner can close or reopen it by hand. A finished piece of work the owner accepts in the
-Iroda becomes an outgoing document.
+Az Iktatóban mindennek van száma (`B-` a bejövő, `K-` a kimenő), típusa, státusza, és mindig van valaki, akinél éppen van.
+A státusz a feladatokat követi, az adatbázis triggereivel (`CompanyDb.cs`): vár, amíg a tulajdonos meg nem mondja, mi legyen vele, feldolgozás alatt van,
+amíg dolgoznak rajta, és lezárul, ha minden feladata lezárult. A tulajdonos kézzel is lezárhatja vagy újranyithatja. Az Irodában elfogadott kész munkából
+kimenő irat lesz.
 
-Files come in through the Iktató or through the NAS. They get a number right away and go into the folder of the day,
-`~/OwnCompany/Iroda/2026-12-25` (`OfficePath` changes the first part). Brigi reads the beginning and writes a sentence about it. The search looks
-into text, PDF, docx and xlsx files, anything else can be found by its name. The very same file isn't registered twice.
+Fájl az Iktatón vagy a NAS-on keresztül jön be. Azonnal számot kap, és a napi mappába kerül:
+`~/OwnCompany/Iroda/2026-12-25` (az elejét az `OfficePath` írja át). Brigi elolvassa az elejét, és ír róla egy mondatot. A keresés a szöveg-,
+PDF-, docx- és xlsx-fájlok tartalmát nézi, minden mást a neve alapján talál meg. Pontosan ugyanazt a fájlt nem iktatja kétszer.
 
-The archive is a shared folder on a NAS in the home network, over SMB 2 or 3. Its address, share, user and password are in the setup, and
-only private addresses are accepted. There are three folders in it, made by the program if they're missing:
+Az irattár az otthoni hálózaton lévő NAS egyik megosztott mappája, SMB 2-n vagy 3-on keresztül. A címét, a megosztást, a felhasználót és a jelszót a beállításokban kell megadni, és
+csak belső hálózati címet fogad el. Három mappa van benne, a hiányzókat a program létrehozza:
 
-- `sendbox`: whatever is put here gets registered as an incoming document. It's looked at every minute (`NasSeconds`), and a file is only taken
-  once it stopped changing.
-- `inbox` and `outbox`: the archive of incoming and outgoing documents, by year and month. A document gets here a day after it was closed
+- `sendbox`: amit ide teszel, azt a program bejövő iratként iktatja. Percenként megnézi (`NasSeconds`), és egy fájlt csak akkor
+  visz el, ha már nem változik.
+- `inbox` és `outbox`: a bejövő és a kimenő iratok irattára, év és hónap szerint. Egy irat egy nappal a lezárása után kerül ide
   (`ArchiveHours`).
 
-No agent has a hand in copying and deleting, that's all in `Files/FileRoom.cs`. A file is only deleted after its copy was read back and
-turned out to be the same. If the NAS is away, everything stays where it is, and Szintia says so after a day.
+A másolásban és a törlésben egyik ügynök sem vesz részt, az mind a `Files/FileRoom.cs` dolga. Fájlt csak azután töröl, hogy a másolatát visszaolvasta, és
+az egyezett. Ha a NAS nem érhető el, minden a helyén marad, és Szintia egy nap után szól.
 
-An archived document can be asked back, in the Iktató or from Szintia. A copy goes into the folder of the day and is deleted a day later. If it
-was changed meanwhile, the owner is asked first.
+Az irattárból vissza lehet kérni egy iratot, az Iktatóban vagy Szintiától. A másolat a napi mappába kerül, és egy nap múlva törlődik. Ha közben
+módosult, a program előbb megkérdezi a tulajdonost.
 
-Deadlines of open tasks are copied into a Google calendar the program makes for itself (`calendar.app.created`, the owner's other calendars
-can't be seen with that). It goes one way only: a change made in the calendar doesn't come back. Who signed in before this existed has to do it once more.
+A nyitott feladatok határideje bekerül egy Google-naptárba, amelyet a program magának hoz létre (`calendar.app.created`, ezzel a tulajdonos többi naptárát
+nem látja). Ez egyirányú: a naptárban végzett módosítás nem jön vissza. Aki még e funkció előtt jelentkezett be, annak egyszer újra be kell lépnie.
 
-## Changing a colleague
+## Egy munkatárs átállítása
 
-A click on a card in the Munkaterület opens that colleague's file. Name, photo, model, effort and prompt can be changed there,
-from the next task on. The company's rules are shown but can't be edited: they describe the tools and how a run has to end,
-the program would break without them. They live in `StaffList.cs`, what the owner changed is in the `StaffFiles` table.
-Models are the ones a subscription runs without extra credits.
+A Munkaterületen egy kártyára kattintva megnyílik a munkatárs adatlapja. Itt a neve, a fotója, a modellje, az effortja és a promptja változtatható,
+a következő feladattól érvényesen. A cég szabályai látszanak, de nem írhatók át: az eszközöket írják le, és azt, hogyan kell egy futásnak véget érnie,
+nélkülük a program nem működne. A szabályok a `StaffList.cs` fájlban vannak, a tulajdonos módosításai a `StaffFiles` táblában.
+Azok a modellek választhatók, amelyeket az előfizetés külön kredit nélkül futtat.
 
-When the app needs something new from the worker, raise `CompanyPaths.ApiVersion`, then an older running worker gets replaced.
+Ha az alkalmazásnak valami új kell a workertől, növeld meg a `CompanyPaths.ApiVersion` értékét, ekkor a régebbi, még futó workert lecseréli.
 
-## Staying within the Claude plan
+## A Claude-keret
 
-The worker follows the 5-hour and the weekly limit of the plan: every run reports them, and in between it asks Claude Code's
-`/usage` every 5 minutes, which costs no tokens. Past `FiveHourStop` (80%) or `WeeklyStop` (80%) only these get started: urgent
-tasks, tasks due before the refill or within two hours after it, and Szintia's answers to the owner. Everything else moves to
-the time of the refill. Both numbers can be changed in `worker.json`. `/keret` on Telegram tells where the plan stands.
-The tokens each colleague used are counted too, but that stops nothing.
+A worker az előfizetés 5 órás és heti keretét követi: minden futás jelenti ezeket, közben pedig 5 percenként lekérdezi a Claude Code
+`/usage` parancsát, ami nem kerül tokenbe. `FiveHourStop` (80%) vagy `WeeklyStop` (80%) fölött csak ezek indulnak el: a sürgős
+feladatok, azok, amelyeknek a határideje az újratöltődés előtt vagy az utána következő két órában van, és Szintia válaszai a tulajdonosnak. Minden más az
+újratöltődés idejére kerül. Mindkét szám átírható a `worker.json` fájlban. Telegramon a `/keret` mondja meg, hol tart a keret.
+A program azt is számolja, melyik munkatárs hány tokent használt, de ez semmit nem állít meg.
 
-## Why there's no Rust in it
+## Miért nincs benne Rust
 
-The plan left room for Rust where a measurement asks for it. On the owner's machine a Keychain lookup takes about 15 ms and starting the sandbox about 11 ms. The largest
-project has 966 files, a search in it takes 0.03 s, so there's nothing for a file watcher or an index to speed up either. If that changes, this is worth another look.
+A terv helyet hagyott a Rustnak ott, ahol egy mérés indokolja. A tulajdonos gépén egy Kulcskarika-lekérdezés körülbelül 15 ms, a sandbox indítása körülbelül 11 ms. A legnagyobb
+projekt 966 fájlból áll, egy keresés benne 0,03 s, így egy fájlfigyelő vagy egy index sem gyorsítana semmin. Ha ez megváltozik, érdemes újra megnézni.
 
-## Put the relay on the VPS
+## A továbbító telepítése VPS-re
 
 1. `dotnet publish src/OwnCompany.Relay -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true -o publish`
-2. Copy `publish/` to `/opt/owncompany-relay`, and `deploy/owncompany-relay.service` to `/etc/systemd/system`.
-3. Create the system user `ownco-relay` for the service, and a separate login user `ownco` for the tunnel.
-4. Put the secrets into `/etc/owncompany-relay.env`, readable by root only:
+2. Másold a `publish/` mappát ide: `/opt/owncompany-relay`, a `deploy/owncompany-relay.service` fájlt pedig ide: `/etc/systemd/system`.
+3. Hozd létre az `ownco-relay` rendszerfelhasználót a szolgáltatásnak, és egy külön `ownco` felhasználót az alagúthoz.
+4. A titkok az `/etc/owncompany-relay.env` fájlba kerüljenek, amelyet csak a root olvashat:
    ```
    Relay__BotToken=...
    Relay__OwnerChatId=...
    ```
 5. `systemctl enable --now owncompany-relay`
-6. SSH: key login only, passwords off, and only the SSH port open in the firewall. The relay itself listens on loopback.
-7. On the main machine: `ssh-keygen -t ed25519 -f ~/.ssh/owncompany_relay`, add the public key to `ownco` on the VPS,
-   then connect once by hand to check and accept the host key.
-8. Set `Company:Relay:SshHost` in `worker.json`. The worker opens the tunnel by itself from then on.
+6. SSH: csak kulcsos belépés, kikapcsolt jelszavak, és a tűzfalon csak az SSH-port legyen nyitva. Maga a relay a loopbacken figyel.
+7. A főgépen: `ssh-keygen -t ed25519 -f ~/.ssh/owncompany_relay`, add hozzá a publikus kulcsot a VPS-en az `ownco` felhasználóhoz,
+   aztán csatlakozz egyszer kézzel, hogy ellenőrizd és elfogadd a gép kulcsát.
+8. Állítsd be a `Company:Relay:SshHost` értéket a `worker.json` fájlban. Az alagutat innentől a worker nyitja meg.
 
-Only one process may poll a bot token. Once `SshHost` is set, the worker no longer runs its own relay, so set it and restart
-the worker before starting the one on the VPS. The owner's chat id is `OwnerId` in `setup.json` in the data folder.
+Egy bot tokenjét egyszerre csak egy folyamat kérdezheti le. Ha az `SshHost` be van állítva, a worker már nem futtat saját relayt, ezért előbb ezt állítsd be, indítsd újra
+a workert, és csak utána indítsd el a VPS-en lévőt. A tulajdonos chatazonosítója az `OwnerId` az adatmappa `setup.json` fájljában.
