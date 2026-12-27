@@ -5,7 +5,7 @@ Egy kis cég, amelyet szoftverügynökök visznek. A tulajdonos Szintiával besz
 Brigi a titkárnő: minden bejövő és kimenő iratot iktat, és rendben tartja az irattárat. A terv 0–6. fázisa kész.
 Veronika ír, Lajos utánanéz a dolgoknak, Bálint kódol, Zsuzsa vezeti a könyvet. Levél csak akkor megy ki, ha a tulajdonos az Irodában jóváhagyta, vagy ha belefér a Szintiának adott megbízásba. Közzétenni itt egyelőre senki nem tud semmit.
 
-A funkciókat és a használatot a [webpage](webpage) mappában lévő honlap mutatja be, a kezdőlapja a `webpage/index.html`. Az adatkezelésről a [PRIVACY.md](PRIVACY.md) szól, angolul.
+A funkciókat és a használatot a honlap mutatja be: **https://modernmube.github.io/OwnCompany/** (a forrása a [webpage](webpage) mappában van). Az adatkezelésről a [PRIVACY.md](PRIVACY.md) szól, angolul.
 
 | Projekt | Hol fut | Feladata |
 | --- | --- | --- |
