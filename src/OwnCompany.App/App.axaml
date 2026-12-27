@@ -147,12 +147,12 @@
 
   <TrayIcon.Icons>
     <TrayIcons>
-      <TrayIcon Icon="/Assets/desk.png" MacOSProperties.IsTemplateIcon="True" ToolTipText="OwnCompany" Clicked="_open">
+      <TrayIcon Icon="{OnPlatform /Assets/icon.ico, macOS=/Assets/desk.png}" MacOSProperties.IsTemplateIcon="True" ToolTipText="OwnCompany" Clicked="_open">
         <TrayIcon.Menu>
           <NativeMenu>
             <NativeMenuItem Header="Iroda megnyitása" Click="_open" />
             <NativeMenuItemSeparator />
-            <NativeMenuItem Header="Ablak bezárása, a cég dolgozik tovább" Click="_quit" />
+            <NativeMenuItem Header="Ablak bezárása, a cég dolgozik tovább" Click="_close" />
             <NativeMenuItem Header="A cég leállítása és kilépés" Click="_stopAll" />
           </NativeMenu>
         </TrayIcon.Menu>

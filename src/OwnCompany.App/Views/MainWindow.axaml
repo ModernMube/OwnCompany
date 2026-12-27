@@ -5,7 +5,7 @@
         x:Class="OwnCompany.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="OwnCompany" Width="1240" Height="840" MinWidth="1120" MinHeight="640"
-        Icon="/Assets/desk.png"
+        Icon="/Assets/icon.ico"
         Background="{DynamicResource Floor}" Foreground="{DynamicResource Ink}">
   <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*" Margin="24,18,24,24">
     <DockPanel IsVisible="{Binding IsWorking}">

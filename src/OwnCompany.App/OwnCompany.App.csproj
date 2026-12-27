@@ -1,10 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <ApplicationIcon>Assets/icon.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
-    <AvaloniaResource Include="Assets/**" />
+    <AvaloniaResource Include="Assets/*.png;Assets/*.ico" />
     <AvaloniaResource Include="../Assets/*.png" Link="Assets/Faces/%(Filename)%(Extension)" />
     <ProjectReference Include="../OwnCompany.Core/OwnCompany.Core.csproj" />
     <ProjectReference Include="../OwnCompany.Worker/OwnCompany.Worker.csproj" />

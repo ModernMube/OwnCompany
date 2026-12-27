@@ -41,13 +41,19 @@ jobs:
       - name: Make the app bundle
         if: runner.os == 'macOS'
         run: |
-          mkdir -p out/OwnCompany.app/Contents
+          mkdir -p out/OwnCompany.app/Contents/Resources
           mv out/OwnCompany out/OwnCompany.app/Contents/MacOS
           cp deploy/Info.plist out/OwnCompany.app/Contents/
+          cp src/OwnCompany.App/Assets/icon.icns out/OwnCompany.app/Contents/Resources/
           plutil -replace CFBundleVersion -string "$VERSION" out/OwnCompany.app/Contents/Info.plist
           plutil -replace CFBundleShortVersionString -string "$VERSION" out/OwnCompany.app/Contents/Info.plist
           codesign --force --deep --sign - out/OwnCompany.app
           codesign --verify --deep --strict out/OwnCompany.app
+
+      # Linux has no place for an icon in the program itself, it is there for a launcher.
+      - name: Add the icon
+        if: runner.os == 'Linux'
+        run: cp src/OwnCompany.App/Assets/icon.png out/OwnCompany/OwnCompany.png
 
       - name: Pack
         run: |

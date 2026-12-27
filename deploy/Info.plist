@@ -8,6 +8,8 @@
   <string>com.modernmube.owncompany</string>
   <key>CFBundleExecutable</key>
   <string>OwnCompany.App</string>
+  <key>CFBundleIconFile</key>
+  <string>icon</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleVersion</key>

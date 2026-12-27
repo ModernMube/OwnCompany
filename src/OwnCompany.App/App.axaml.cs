@@ -8,7 +8,7 @@ using OwnCompany.Core;
 
 namespace OwnCompany.App;
 
-/// <summary>Lives in the tray. Closing the window only hides it, the company works on in the worker anyway.</summary>
+/// <summary>Lives in the tray as long as the company works. Only stopping the company makes it quit.</summary>
 public partial class App : Application
 {
     private MainWindow? _window;
@@ -23,14 +23,21 @@ public partial class App : Application
         {
             string _folder = Environment.GetEnvironmentVariable("Company__DataPath") ?? CompanyPaths.DataFolder;
             _main = new MainViewModel(new CompanyClient(Path.Combine(_folder, CompanyPaths.SocketName)), new WorkerLauncher().Start);
-            _main.Stopped += () => _quit(null, EventArgs.Empty);
+            _main.Stopped += _quit;
             _window = new MainWindow { DataContext = _main };
             _window.Closing += (s, e) =>
             {
                 if (_isQuitting || e.CloseReason != WindowCloseReason.WindowClosing) return;
                 e.Cancel = true;
-                _window.Hide();
+                _putAway();
             };
+            _desktop.ShutdownRequested += (s, e) =>
+            {
+                if (_isQuitting || !OperatingSystem.IsMacOS() || MacQuit.IsLoggingOut()) return;
+                e.Cancel = true;
+                _putAway();
+            };
+            if (this.TryGetFeature<IActivatableLifetime>() is { } _dock) _dock.Activated += (s, e) => { if (e.Kind == ActivationKind.Reopen) _open(s, e); };
             _desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             _desktop.MainWindow = _window;
             _main.StartRefreshing();
@@ -40,13 +47,25 @@ public partial class App : Application
 
     private void _open(object? sender, EventArgs e)
     {
-        _window?.Show();
-        _window?.Activate();
+        if (_window == null) return;
+        _window.Show();
+        if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+        _window.Activate();
     }
+
+    /// <summary>Some Linux desktops have no tray at all, there it goes down to the taskbar.</summary>
+    private void _putAway()
+    {
+        if (_window == null) return;
+        if (OperatingSystem.IsLinux()) _window.WindowState = WindowState.Minimized;
+        else _window.Hide();
+    }
+
+    private void _close(object? sender, EventArgs e) => _putAway();
 
     private void _stopAll(object? sender, EventArgs e) => _main?.StopCompanyCommand.Execute(null);
 
-    private void _quit(object? sender, EventArgs e)
+    private void _quit()
     {
         _isQuitting = true;
         (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();

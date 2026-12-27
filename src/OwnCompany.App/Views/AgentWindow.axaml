@@ -4,7 +4,7 @@
         x:Class="OwnCompany.App.Views.AgentWindow"
         x:DataType="vm:AgentViewModel"
         Title="{Binding Name}" Width="700" Height="800" MinWidth="560" MinHeight="480"
-        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Icon="/Assets/desk.png"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Icon="/Assets/icon.ico"
         Background="{DynamicResource Floor}" Foreground="{DynamicResource Ink}">
   <Window.Styles>
     <Style Selector="TextBlock.number"><Setter Property="FontSize" Value="20" /><Setter Property="FontWeight" Value="Bold" /></Style>

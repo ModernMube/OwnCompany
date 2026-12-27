@@ -20,7 +20,7 @@ Válasz kétszer is kimehet, ha a VPS éppen a küldés és a feljegyzés közö
 
 Az alkalmazás az adatmappában lévő `worker.sock` fájlon át beszél a workerrel, hálózati portot nem nyit. Egy kivétel van,
 a Google-bejelentkezés: ahhoz néhány percre helyi port kell, amíg a böngésző visszatér. Az ablak bezárása
-csak a tálcára rejti az alkalmazást, a worker nélküle is dolgozik tovább.
+csak a tálcára rejti az alkalmazást, az ikonja addig marad ott, amíg a cég dolgozik.
 
 Ha egy feladat kétszer nem sikerül, kérdés lesz belőle az Irodában.
 
@@ -74,8 +74,8 @@ a Beállítások gombbal később is megnyitható. Az előfizetés a tulajdonos 
 API-kulcs kellene.
 
 A worker macOS-en a `~/Library/Application Support/OwnCompany` mappában tartja az adatait. Az ott lévő `worker.json` felülírja az
-`appsettings.json` értékeit, így a személyes beállítások nem kerülnek a repóba. A tálcamenüből úgy is ki lehet lépni, hogy a cég tovább dolgozik, és úgy is, hogy
-az is leáll. Az ablakban a Leállítás gomb mindkettőt leállítja.
+`appsettings.json` értékeit, így a személyes beállítások nem kerülnek a repóba. A tálcamenüből és az ablak Leállítás gombjával
+a cég és az alkalmazás együtt áll le, a macOS Kilépés parancsa csak az ablakot teszi el.
 
 ## Levelek
 
