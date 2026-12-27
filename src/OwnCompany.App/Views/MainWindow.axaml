@@ -80,9 +80,25 @@
         <TextBlock Classes="faint" Text="{Binding ManagerLine}" />
         <TextBox Text="{Binding NewTitle}" PlaceholderText="Mit kell megcsinálni?" />
         <TextBox Text="{Binding NewDetails}" PlaceholderText="Részletek" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" MaxHeight="200" />
-        <TextBlock Text="{Binding NewMessage}" IsVisible="{Binding NewMessage.Length}" />
+        <ScrollViewer MaxHeight="96" IsVisible="{Binding NewFiles.Count}">
+          <ItemsControl ItemsSource="{Binding NewFiles}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="8" LineSpacing="8" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:PickedFile">
+                <Border Background="{DynamicResource Lane}" CornerRadius="16" Padding="14,4,6,4">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="{Binding Name}" MaxWidth="320" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <Button Content="Leveszem" Padding="10,3" Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).DropFileCommand}" CommandParameter="{Binding}" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+        <TextBlock Text="{Binding NewMessage}" TextWrapping="Wrap" IsVisible="{Binding NewMessage.Length}" />
         <StackPanel Orientation="Horizontal" Spacing="8">
           <Button Classes="accent" Content="Átadom" Command="{Binding SendRequestCommand}" />
+          <Button Content="Fájl csatolása" Click="_attach" ToolTip.Tip="Bekerül az Iktatóba, és megkapja, aki a feladaton dolgozik" />
           <Button Content="Mégse" Command="{Binding StopWritingCommand}" />
           <ToggleButton Content="Sürgős" IsChecked="{Binding IsNewUrgent}" ToolTip.Tip="Akkor is elindul, ha fogytán a Claude-keret" />
         </StackPanel>

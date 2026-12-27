@@ -179,6 +179,12 @@ public class CompanyDb : Db
             RegistryId INTEGER NOT NULL REFERENCES Registry(Id),
             PRIMARY KEY(WorkItemId, RegistryId));
 
+        CREATE TABLE IF NOT EXISTS Enclosures(
+            WorkItemId INTEGER NOT NULL REFERENCES WorkItems(Id),
+            RegistryId INTEGER NOT NULL REFERENCES Registry(Id),
+            PRIMARY KEY(WorkItemId, RegistryId));
+        CREATE INDEX IF NOT EXISTS IX_Enclosures_Document ON Enclosures(RegistryId);
+
         CREATE TABLE IF NOT EXISTS Copies(
             Id INTEGER PRIMARY KEY AUTOINCREMENT,
             RegistryId INTEGER NOT NULL REFERENCES Registry(Id),
@@ -233,15 +239,17 @@ public class CompanyDb : Db
 
     /// <summary>
     /// A document goes where its tasks go: any work on it makes it Processing, the end of the last one closes it. In the office
-    /// it keeps what it had, so a fresh one stays Waiting until the owner says something.
+    /// it keeps what it had, so a fresh one stays Waiting until the owner says something. What's attached to a task counts the same.
     /// </summary>
     private const string _follow = """
         BEGIN
             UPDATE Registry SET Status='Closed', ClosedAt=strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-            WHERE No=NEW.RegistryNo AND Status<>'Closed' AND NEW.Status IN ('Closed', 'Rejected')
-            AND NOT EXISTS (SELECT 1 FROM WorkItems WHERE RegistryNo=NEW.RegistryNo AND Status NOT IN ('Closed', 'Rejected'));
+            WHERE (No=NEW.RegistryNo OR Id IN (SELECT RegistryId FROM Enclosures WHERE WorkItemId=NEW.Id))
+            AND Status<>'Closed' AND NEW.Status IN ('Closed', 'Rejected')
+            AND NOT EXISTS (SELECT 1 FROM WorkItems w WHERE w.RegistryNo=Registry.No AND w.Status NOT IN ('Closed', 'Rejected'))
+            AND NOT EXISTS (SELECT 1 FROM Enclosures e JOIN WorkItems w ON w.Id=e.WorkItemId WHERE e.RegistryId=Registry.Id AND w.Status NOT IN ('Closed', 'Rejected'));
             UPDATE Registry SET ClosedAt=NULL, Status=CASE WHEN NEW.Status<>'InOffice' THEN 'Processing' WHEN Status='Closed' THEN 'Waiting' ELSE Status END
-            WHERE No=NEW.RegistryNo AND NEW.Status NOT IN ('Closed', 'Rejected');
+            WHERE (No=NEW.RegistryNo OR Id IN (SELECT RegistryId FROM Enclosures WHERE WorkItemId=NEW.Id)) AND NEW.Status NOT IN ('Closed', 'Rejected');
         END;
         """;
 
@@ -268,8 +276,11 @@ public class CompanyDb : Db
         Exec(_mandated);
         if (Count("SELECT COUNT(*) FROM pragma_table_info('Registry') WHERE name='Status'") == 0) _takeOverLetters(Path.Combine(options.DataFolder, "documents") + Path.DirectorySeparatorChar);
         Exec("CREATE INDEX IF NOT EXISTS IX_WorkItems_Registry ON WorkItems(RegistryNo);"
-            + "CREATE TRIGGER IF NOT EXISTS Registry_NewWork AFTER INSERT ON WorkItems WHEN NEW.RegistryNo IS NOT NULL " + _follow
-            + "CREATE TRIGGER IF NOT EXISTS Registry_WorkMoved AFTER UPDATE OF Status ON WorkItems WHEN NEW.RegistryNo IS NOT NULL " + _follow);
+            + "DROP TRIGGER IF EXISTS Registry_NewWork; DROP TRIGGER IF EXISTS Registry_WorkMoved;"
+            + "CREATE TRIGGER IF NOT EXISTS Registry_WorkAdded AFTER INSERT ON WorkItems WHEN NEW.RegistryNo IS NOT NULL " + _follow
+            + "CREATE TRIGGER IF NOT EXISTS Registry_WorkStepped AFTER UPDATE OF Status ON WorkItems " + _follow
+            + "CREATE TRIGGER IF NOT EXISTS Registry_Enclosed AFTER INSERT ON Enclosures BEGIN "
+            + "UPDATE Registry SET Status='Processing', ClosedAt=NULL WHERE Id=NEW.RegistryId; END;");
     }
 
     /// <summary>The book used to hold only letters, without a status. Their numbers stay, the status comes from their tasks.</summary>

@@ -30,6 +30,8 @@ public class Zsuzsa : Colleague
     protected override Task<string> Do(WorkItem item, CancellationToken token)
     {
         string _request = Describe(item) + _attachments(item.RegistryNo);
+        List<string> _papers = Tools.Registry.PapersOf(item);
+        string _source = _request + string.Concat(_papers.Select(no => "\n" + Tools.Registry.Read(no)!.Text));
         List<AgentTool> _tools = new List<AgentTool>
         {
             new AgentTool("bills_list", "Lists what's in the books, with totals. Open ones first, by deadline.",
@@ -39,9 +41,10 @@ public class Zsuzsa : Colleague
                     new ToolField("words", "A part of the partner's name or of the number", false)
                 },
                 input => _list(input.Optional("state") == "paid" ? BillState.Paid : BillState.Open, input.Optional("words") ?? "")),
-            _save(_request, item.RegistryNo, new List<Bill>()),
+            _save(_source, item.RegistryNo ?? (_papers.Count == 1 ? _papers[0] : null), new List<Bill>()),
         };
-        if (item.RegistryNo == null) _tools.Add(_paid());
+        if (_papers.Count == 0) _tools.Add(_paid());
+        _tools.AddRange(Reading(item));
         return Tools.Runner.Run(Staff.Zsuzsa, item.Id, new List<ChatLine>(), _request, _tools.ToArray(), item.IsCareful, token);
     }
 

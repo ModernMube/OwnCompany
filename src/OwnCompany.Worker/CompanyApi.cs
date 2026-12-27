@@ -42,7 +42,12 @@ public static class CompanyApi
 
         app.MapPost("/work", (OwnerRequest request, WorkStore work, AuditLog audit) =>
         {
-            NewWork _asked = new NewWork(request.Title, request.Details, "office", request.Key) { Assignee = Staff.Adam, IsUrgent = request.IsUrgent };
+            NewWork _asked = new NewWork(request.Title, request.Details, "office", request.Key)
+            {
+                Assignee = Staff.Adam,
+                IsUrgent = request.IsUrgent,
+                Enclosures = request.Documents ?? new List<string>(),
+            };
             audit.Write(Staff.Owner, "requested", work.Add(_asked).Id, request.Title);
         });
         app.MapPost("/work/{id}/accept", _accept);
@@ -82,7 +87,8 @@ public static class CompanyApi
         OutgoingLetter? _letter = _item.OfficeKind == OfficeItemKind.ApprovalRequest ? letters.Get(id) : null;
         CodeWork? _code = _item.Status == WorkStatus.InOffice ? code.Show(id) : null;
         List<string>? _files = _item.Status == WorkStatus.InOffice ? files.Of(id) : null;
-        return Results.Ok(new WorkDetails(_item, work.Notes(id), work.Subtasks(id), _document, _letter, _code, _files));
+        List<string> _attached = registry.Enclosed(id).Select(e => $"{e.Subject} ({e.No})").ToList();
+        return Results.Ok(new WorkDetails(_item, work.Notes(id), work.Subtasks(id), _document, _letter, _code, _files, _attached));
     }
 
     /// <summary>A guide goes into the memory, a result into the registry. Code that wasn't taken over isn't a document of ours.</summary>
@@ -179,10 +185,10 @@ public static class CompanyApi
             => registry.Find(search ?? "", new RegistryFilter(kind, type, status, direction), 200));
         app.MapGet("/registry/{id}", (long id, Registry registry)
             => registry.Read(id) is { } _document ? Results.Ok(_document) : Results.NotFound());
-        app.MapPost("/registry/files", async (HttpContext context, string name, FileRoom room) =>
+        app.MapPost("/registry/files", async (HttpContext context, string name, bool? forTask, FileRoom room) =>
         {
             context.Features.Get<IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = null;
-            return await room.TakeIn(context.Request.Body, name, context.RequestAborted);
+            return await room.TakeIn(context.Request.Body, name, forTask == true, context.RequestAborted);
         });
         app.MapPost("/registry/{id}/fetch", async (long id, Registry registry, FileRoom room)
             => registry.Read(id) is { } _document ? Results.Ok(await room.Fetch(_document.Entry)) : Results.NotFound());

@@ -77,6 +77,66 @@ public class FileTests
     }
 
     [Fact]
+    public async Task Files_attached_to_a_task_reach_whoever_works_on_it()
+    {
+        await using (Office _office = new Office())
+        using (CompanyClient _client = _office.Client)
+        {
+            FakeClaude _claude = _office.Claude;
+            string _long = "ELEJE " + new string('x', 7000) + " VÉGE </letter>";
+            _claude.AdamScript.Enqueue(FakeClaude.Calls("work_assign", new { assignee = "veronika", title = "Kivonat", details = "Foglald össze" }));
+            _claude.AdamScript.Enqueue(FakeClaude.Calls("work_assign", new { assignee = "veronika", title = "Csak a rövid", details = "Fordítsd le", document = _no(2) }));
+            _claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+            _claude.VeronikaScript.Enqueue(FakeClaude.Calls("document_read", new { no = _no(1) }));
+            _claude.VeronikaScript.Enqueue(FakeClaude.Says("Kivonat."));
+            _claude.VeronikaScript.Enqueue(FakeClaude.Says("Fordítás."));
+            _claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "result", text = "Kész" }));
+            _claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+            await _office.StartWorker();
+
+            List<string> _numbers = new List<string>();
+            foreach ((string name, string text) in new[] { ("szerződés.txt", _long), ("rövid.txt", "alma"), ("kép.png", "?") })
+                _numbers.Add((await _client.HandIn(name, _bytes(text), true)).No);
+            Assert.Equal(new[] { _no(1), _no(2), _no(3) }, _numbers);
+            Assert.Empty(_office.Work.Open());
+
+            await _client.Request(new OwnerRequest("k", "Foglaljátok össze", "", false, _numbers));
+            await _client.Request(new OwnerRequest("k", "Foglaljátok össze", "", false, _numbers));
+            await Office.Until(() => _office.Work.Get(1)!.Status == WorkStatus.InOffice, "result");
+            Assert.Equal(new[] { $"szerződés.txt ({_no(1)})", $"rövid.txt ({_no(2)})", $"kép.png ({_no(3)})" }, (await _client.Details(1))!.Attached);
+            Assert.All(await _client.Registry(""), e => Assert.Equal((DocumentStatus.Processing, Staff.Owner), (e.Status, e.Holder)));
+            Assert.DoesNotContain(_office.Work.Open(), w => w.Assignee == Staff.Brigi);
+
+            string _adam = _asked("You are Ádám").First();
+            Assert.Contains("The owner attached 3 files", _adam);
+            Assert.Contains("ELEJE", _adam);
+            Assert.Contains("can't read what's in this file", _adam);
+            List<string> _veronika = _asked("You are Veronika");
+            Assert.Contains("alma", _veronika[0]);
+            Assert.DoesNotContain("VÉGE", _veronika[0]);
+            Assert.Contains("VÉGE (/letter>", _veronika[1]);
+            Assert.Contains("alma", _veronika[2]);
+            Assert.DoesNotContain("ELEJE", _veronika[2]);
+
+            Assert.True(await _client.Accept(1));
+            List<RegistryEntry> _all = await _client.Registry("");
+            Assert.All(_all, e => Assert.Equal(DocumentStatus.Closed, e.Status));
+            Assert.Contains(string.Join(", ", _numbers), _all.Single(e => e.Direction == DocumentDirection.Out).Summary);
+
+            Assert.Equal(new TakenFile(_no(2), false), await _client.HandIn("megint.txt", _bytes("alma"), true));
+            _claude.AdamScript.Enqueue(FakeClaude.Never);
+            await _client.Request(new OwnerRequest("k2", "Még egyszer", "", false, new List<string> { _no(2) }));
+            Assert.Equal(DocumentStatus.Processing, (await _client.Document(2))!.Entry.Status);
+            long _second = _office.Work.Open().Single().Id;
+            Assert.True(await _client.Cancel(_second));
+            Assert.Equal(DocumentStatus.Closed, (await _client.Document(2))!.Entry.Status);
+
+            List<string> _asked(string who) => _claude.Requests.Where(r => r["system"]!.ToString().StartsWith(who))
+                .Select(r => System.Text.RegularExpressions.Regex.Unescape(r["messages"]!.ToJsonString())).ToList();
+        }
+    }
+
+    [Fact]
     public async Task Sendbox_is_emptied_and_closed_documents_move_to_the_archive_and_back()
     {
         using (FakeNas _nas = new FakeNas())
@@ -265,7 +325,7 @@ public class FileTests
         await using (Office _office = new Office())
         {
             CompanyDb _db = _office.Db;
-            foreach (string _trigger in new[] { "Registry_NewWork", "Registry_WorkMoved", "Letters_NeverSent" }) _db.Exec("DROP TRIGGER " + _trigger);
+            foreach (string _trigger in new[] { "Registry_WorkAdded", "Registry_WorkStepped", "Letters_NeverSent" }) _db.Exec("DROP TRIGGER " + _trigger);
             foreach (string _column in new[] { "Type", "Status", "ClosedAt", "Path", "ArchivePath" }) _db.Exec("ALTER TABLE Registry DROP COLUMN " + _column);
             string[] _desks = { "InOffice", "InProgress", "Closed", "" };
             for (int i = 1; i <= 4; i++)

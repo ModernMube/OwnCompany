@@ -1,9 +1,13 @@
+using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using OwnCompany.Core;
 
 namespace OwnCompany.App.ViewModels;
+
+/// <summary>Something the owner picked for the new task. It's only read when the task is handed over.</summary>
+public record PickedFile(string Name, Func<Task<Stream>> Open);
 
 /// <summary>Holds the two rooms together and keeps them fresh.</summary>
 public partial class MainViewModel : ObservableObject
@@ -61,6 +65,7 @@ public partial class MainViewModel : ObservableObject
     public string QuotaHint => "Ennyi fogyott el a Claude-előfizetésed keretéből."
         + (Quota?.FiveHour?.ResetsAt is { } _short ? $"\nAz 5 órás újratöltődik: {Words.When(_short)}" : "")
         + (Quota?.Weekly?.ResetsAt is { } _long ? $"\nA heti újratöltődik: {Words.When(_long)}" : "");
+    public ObservableCollection<PickedFile> NewFiles { get; } = new ObservableCollection<PickedFile>();
     public string ManagerLine => $"{Words.Name(Staff.Adam)} kapja meg, és kiosztja a megfelelő munkatársnak.";
     public SetupViewModel Setup { get; }
     public OfficeViewModel Office { get; }
@@ -207,13 +212,27 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void StopWriting() => IsWriting = false;
 
-    /// <summary>The key only changes after a success, so pressing it again after an error can't double the task.</summary>
+    [RelayCommand]
+    private void DropFile(PickedFile file) => NewFiles.Remove(file);
+
+    /// <summary>
+    /// The files go first, so that they are there when Ádám starts. The key only changes after a success, so pressing it again after an
+    /// error can't double the task, and a file that got through already keeps its number.
+    /// </summary>
     [RelayCommand(CanExecute = nameof(CanSend))]
     private async Task SendRequest()
     {
         try
         {
-            await _client.Request(new OwnerRequest(_requestKey, NewTitle.Trim(), NewDetails.Trim(), IsNewUrgent));
+            List<PickedFile> _files = NewFiles.ToList();
+            List<string> _documents = new List<string>();
+            foreach (PickedFile _file in _files)
+            {
+                NewMessage = $"Átadom ezt a fájlt: {_file.Name}";
+                using (Stream _stream = await _file.Open()) _documents.Add((await _client.HandIn(_file.Name, _stream, true)).No);
+            }
+            await _client.Request(new OwnerRequest(_requestKey, NewTitle.Trim(), NewDetails.Trim(), IsNewUrgent, _documents));
+            foreach (PickedFile _file in _files) NewFiles.Remove(_file);
             _requestKey = Guid.NewGuid().ToString("N");
             NewTitle = "";
             NewDetails = "";
@@ -225,6 +244,10 @@ public partial class MainViewModel : ObservableObject
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             NewMessage = "Nem sikerült átadni, a háttérprogram nem válaszol.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            NewMessage = "Nem tudtam megnyitni a fájlt: " + ex.Message;
         }
     }
 

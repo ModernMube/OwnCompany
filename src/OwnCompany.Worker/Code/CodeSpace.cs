@@ -12,6 +12,7 @@ public class CodeSpace
 {
     private const int _longestPart = 16_000;
     private const int _biggestFile = 1_000_000;
+    private const int _biggestTaken = 20_000_000;
     private readonly string _git;
     private readonly string _base;
 
@@ -107,6 +108,18 @@ public class CodeSpace
         string _clean = _checked(path);
         if (!File.Exists(Path.Combine(Work, _clean))) throw new CodeException("no such file");
         File.Delete(Path.Combine(Work, _clean));
+        Touched.Add(_clean);
+    }
+
+    /// <summary>A file from outside, any kind. Only the program calls it, with one the owner gave.</summary>
+    public void Take(string file, string path)
+    {
+        string _clean = _checked(path);
+        string _full = Path.Combine(Work, _clean);
+        if (Directory.Exists(_full)) throw new CodeException("that's a folder, give the name of the file too");
+        if (new FileInfo(file).Length > _biggestTaken) throw new CodeException("this file is too big for a project");
+        Directory.CreateDirectory(Path.GetDirectoryName(_full)!);
+        File.WriteAllBytes(_full, File.ReadAllBytes(file));
         Touched.Add(_clean);
     }
 

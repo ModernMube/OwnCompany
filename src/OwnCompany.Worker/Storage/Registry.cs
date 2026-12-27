@@ -23,7 +23,7 @@ public class Registry
     private const string _isListed = "No NOT LIKE '~%' AND (Kind IS NULL OR Kind NOT IN ('Info', 'Ad'))";
     private const string _holder = """
         (SELECT CASE w.Status WHEN 'InOffice' THEN 'owner' ELSE w.Assignee END FROM WorkItems w
-        WHERE w.RegistryNo=Registry.No AND w.Status NOT IN ('Closed', 'Rejected') ORDER BY w.Status='InOffice' DESC, w.Id DESC LIMIT 1)
+        WHERE (w.RegistryNo=Registry.No OR w.Id IN (SELECT WorkItemId FROM Enclosures WHERE RegistryId=Registry.Id)) AND w.Status NOT IN ('Closed', 'Rejected') ORDER BY w.Status='InOffice' DESC, w.Id DESC LIMIT 1)
         """;
     private const string _columns = "Id, No, Direction, At, Partner, Address, Subject, Kind, Summary, DueAt, WorkItemId, Attachments, Hash, Account, "
         + "ThreadId, Type, Status, Path, ArchivePath, " + _holder;
@@ -61,15 +61,16 @@ public class Registry
 
     /// <summary>
     /// Gives a number to a file. The place callback gets it, puts the file where it belongs and says where that is, if it
-    /// fails nothing is registered. The very same content counts once, then the old entry comes back.
+    /// fails nothing is registered. The very same content counts once, then the old entry comes back. With a kind it's sorted already,
+    /// Brigi won't get it.
     /// </summary>
-    public (RegistryEntry entry, bool isNew) AddFile(string name, string partner, string hash, string text, Func<string, string> place)
+    public (RegistryEntry entry, bool isNew) AddFile(string name, string partner, string hash, string text, LetterKind? kind, Func<string, string> place)
         => _db.InTransaction(s =>
         {
             bool _isNew = s.Exec("""
-                INSERT OR IGNORE INTO Registry(No, Direction, Type, At, Partner, Address, Subject, Attachments, Hash, MailId, ThreadId, Account, Text)
-                VALUES('~file:' || $hash, 'In', 'File', $now, $partner, '', $name, '', $hash, 'file:' || $hash, '', '', $text)
-                """, ("$hash", hash), ("$now", DateTime.UtcNow), ("$partner", partner), ("$name", name), ("$text", text)) > 0;
+                INSERT OR IGNORE INTO Registry(No, Direction, Type, Kind, At, Partner, Address, Subject, Attachments, Hash, MailId, ThreadId, Account, Text)
+                VALUES('~file:' || $hash, 'In', 'File', $kind, $now, $partner, '', $name, '', $hash, 'file:' || $hash, '', '', $text)
+                """, ("$hash", hash), ("$kind", kind), ("$now", DateTime.UtcNow), ("$partner", partner), ("$name", name), ("$text", text)) > 0;
             long _id = s.Count("SELECT Id FROM Registry WHERE MailId='file:' || $hash", ("$hash", hash));
             if (_isNew) s.Exec("UPDATE Registry SET Path=$path WHERE Id=$id", ("$path", place(_number(s, _id))), ("$id", _id));
             return (_get(s, _id)!, _isNew);
@@ -89,7 +90,9 @@ public class Registry
         List<WorkItem> _parts = WorkStore.SubtasksIn(s, workId).Where(w => w.Status == WorkStatus.Closed).ToList();
         if (_parts.Count > 0 && _parts.All(w => w.Assignee == Staff.Brigi)) return true;
         WorkItem? _wrote = _parts.LastOrDefault(w => WorkStore.NotesIn(s, w.Id).Any(n => n.Text == _result.Text));
-        string _summary = _item.RegistryNo == null ? "" : string.Format(Texts.MadeFor, _item.RegistryNo);
+        List<string> _sources = _enclosed(s, workId).Select(e => e.No).ToList();
+        if (_item.RegistryNo != null) _sources.Insert(0, _item.RegistryNo);
+        string _summary = _sources.Count == 0 ? "" : string.Format(Texts.MadeFor, string.Join(", ", _sources));
         string _subject = _item.Title;
         if (_item.SourceType == "gmail") _subject = Regex.Replace(_subject, "^Levél: ", "");
         if (_item.SourceType == "file") _subject = Path.GetFileNameWithoutExtension(Regex.Replace(_subject, "^Dokumentum: ", ""));
@@ -286,6 +289,23 @@ public class Registry
     public Document? Read(long id) => _document("Id=$key", id);
 
     public Document? Read(string no) => _document("No=$key", no.Trim());
+
+    /// <summary>What the owner attached to this task.</summary>
+    public List<RegistryEntry> Enclosed(long workId) => _db.InTransaction(s => _enclosed(s, workId));
+
+    /// <summary>
+    /// Numbers of everything a colleague needs for a task: what it's about, and what's attached to the main one. If Ádám picked one of the
+    /// attached ones for them, then only that.
+    /// </summary>
+    public List<string> PapersOf(WorkItem item)
+    {
+        List<string> _all = Enclosed(item.ParentId ?? item.Id).Select(e => e.No).ToList();
+        if (item.RegistryNo == null) return _all;
+        return _all.Contains(item.RegistryNo) ? new List<string> { item.RegistryNo } : _all.Prepend(item.RegistryNo).ToList();
+    }
+
+    private static List<RegistryEntry> _enclosed(DbSession s, long workId)
+        => s.Query($"SELECT {_columns} FROM Registry WHERE Id IN (SELECT RegistryId FROM Enclosures WHERE WorkItemId=$id) ORDER BY Id", _read, ("$id", workId));
 
     /// <summary>Closed at least that long ago and still not in the archive.</summary>
     public List<RegistryEntry> ToArchive(DateTime closedBefore)

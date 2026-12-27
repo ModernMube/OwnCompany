@@ -5,17 +5,20 @@ public record WorkNote(long Id, long WorkItemId, string Author, string Text, Dat
 
 /// <summary>
 /// A task with everything around it. Document is what it's about, Letter and Code are waiting for the owner's yes. Files are only names,
-/// those can be downloaded.
+/// those can be downloaded. Attached is what the owner gave along with it, names again.
 /// </summary>
 public record WorkDetails(WorkItem Item, List<WorkNote> Notes, List<WorkItem> Subtasks, Document? Document = null,
-    OutgoingLetter? Letter = null, CodeWork? Code = null, List<string>? Files = null);
+    OutgoingLetter? Letter = null, CodeWork? Code = null, List<string>? Files = null, List<string>? Attached = null);
 
 /// <summary>One colleague and how busy they are right now. FaceVersion is 0 as long as they have their original portrait.</summary>
 public record StaffStatus(string Id, string Name, string Role, bool IsActive,
     long? CurrentWorkId, string? CurrentTitle, int Queued, long TokensToday, long FaceVersion = 0);
 
-/// <summary>New task from the owner's own hand. The key keeps a double click from making two.</summary>
-public record OwnerRequest(string Key, string Title, string Details, bool IsUrgent = false);
+/// <summary>
+/// New task from the owner's own hand. The key keeps a double click from making two. Documents are the registry numbers of the files
+/// attached to it, those have to be handed in first.
+/// </summary>
+public record OwnerRequest(string Key, string Title, string Details, bool IsUrgent = false, List<string>? Documents = null);
 
 /// <summary>What the owner may change on a task that isn't being worked on.</summary>
 public record WorkEdit(string Title, string Details, DateTime? DueAt, DateTime? StartAt, bool IsUrgent = false);

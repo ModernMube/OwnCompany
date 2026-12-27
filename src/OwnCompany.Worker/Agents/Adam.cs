@@ -12,6 +12,7 @@ namespace OwnCompany.Worker.Agents;
 public class Adam : Desk
 {
     private const int _maxSubtasks = 8;
+    private const int _excerpt = 400;
 
     public Adam(DeskTools tools) : base(Staff.Adam, tools) { }
 
@@ -156,6 +157,20 @@ public class Adam : Desk
         return Tools.Work.Notes(_sub.Id).Last(n => n.Author == _sub.Assignee).Text;
     }
 
+    /// <summary>Only the beginning of each, that's enough to see who needs it.</summary>
+    private string _enclosed(WorkItem item)
+    {
+        List<RegistryEntry> _files = Tools.Registry.Enclosed(item.Id);
+        if (_files.Count == 0) return "";
+        return $"""
+
+            --- The owner attached {_files.Count} files to this task. Whoever you assign gets the text of all of them, so don't copy it. If a subtask is about
+            only one of them, give its number in document. They are registered, but nobody has looked into them yet: if one is an invoice to be recorded,
+            {Tools.Staff.NameOf(Staff.Zsuzsa)} only gets it from you. One that can't be read is no use to anybody but {Tools.Staff.NameOf(Staff.Balint)}, who can copy it into
+            a project. If the task depends on what's in it, tell the owner.
+            """ + string.Concat(_files.Select(f => Tools.Registry.Quote(f.No, _excerpt))) + "\n";
+    }
+
     private string _describe(WorkItem item, List<WorkItem> subtasks)
     {
         List<WorkItem> _open = Tools.Work.Open();
@@ -163,6 +178,7 @@ public class Adam : Desk
         _text.AppendLine($"[now {Tools.Time.Show(DateTime.UtcNow)}. {Tools.Quota.Describe()}]");
         _text.AppendLine($"Task #{item.Id}: {item.Title}\nDue: {Tools.Time.Show(item.DueAt)}\n\n{item.Details}");
         if (item.RegistryNo != null) _text.AppendLine($"It is about the document {item.RegistryNo}. Every subtask gets the text of it, so don't copy it.");
+        _text.Append(_enclosed(item));
 
         Dictionary<string, long> _seen = new Dictionary<string, long>();
         foreach (WorkItem _sub in subtasks)

@@ -16,6 +16,9 @@ public record NewWork(string Title, string Details, string SourceType, string So
     public bool IsCareful { get; init; }
     public string? RegistryNo { get; init; }
     public string? Project { get; init; }
+
+    /// <summary>Registry numbers of what's attached to it.</summary>
+    public List<string> Enclosures { get; init; } = new List<string>();
     public DateTime Created { get; init; } = DateTime.UtcNow;
 }
 
@@ -468,8 +471,11 @@ public class WorkStore
             ("$due", work.DueAt), ("$start", work.StartAt), ("$schedule", work.Schedule), ("$urgent", work.IsUrgent),
             ("$careful", work.IsCareful), ("$registry", work.RegistryNo), ("$project", work.Project));
 
-        return s.Query($"SELECT {_columns} FROM WorkItems WHERE SourceType=$type AND SourceRef=$ref", _read,
+        WorkItem _item = s.Query($"SELECT {_columns} FROM WorkItems WHERE SourceType=$type AND SourceRef=$ref", _read,
             ("$type", work.SourceType), ("$ref", work.SourceRef)).Single();
+        foreach (string _no in work.Enclosures)
+            s.Exec("INSERT OR IGNORE INTO Enclosures(WorkItemId, RegistryId) SELECT $id, Id FROM Registry WHERE No=$no", ("$id", _item.Id), ("$no", _no));
+        return _item;
     }
 
     private static WorkItem? _get(DbSession s, long id)

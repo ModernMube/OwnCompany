@@ -198,6 +198,10 @@ Fájl az Iktatón vagy a NAS-on keresztül jön be. Azonnal számot kap, és a n
 `~/OwnCompany/Iroda/2026-12-25` (az elejét az `OfficePath` írja át). Brigi elolvassa az elejét, és ír róla egy mondatot. A keresés a szöveg-,
 PDF-, docx- és xlsx-fájlok tartalmát nézi, minden mást a neve alapján talál meg. Pontosan ugyanazt a fájlt nem iktatja kétszer.
 
+Új feladathoz az alkalmazásban fájl is csatolható. Ugyanúgy számot kap és a napi mappába kerül, mint amit a `sendbox` mappából vesz át a program, csak nem kell hozzá NAS, és
+Brigi sem teszi külön az asztalra. Az `Enclosures` tábla köti a feladathoz, és addig van feldolgozás alatt, amíg a feladat nyitva van. Ádám minden fájlnak az elejét látja, aki a munkát
+kapja, a szövegét is, a hosszúakat a `document_read` eszközzel olvashatja tovább. Bálint a `document_copy` eszközzel magát a fájlt is beteheti a projektbe.
+
 Az irattár az otthoni hálózaton lévő NAS egyik megosztott mappája, SMB 2-n vagy 3-on keresztül. A címét, a megosztást, a felhasználót és a jelszót a beállításokban kell megadni, és
 csak belső hálózati címet fogad el. Három mappa van benne, a hiányzókat a program létrehozza:
 

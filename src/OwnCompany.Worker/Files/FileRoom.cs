@@ -35,15 +35,15 @@ public class FileRoom
         _log = log;
     }
 
-    /// <summary>A file from the owner, through the app.</summary>
-    public async Task<TakenFile> TakeIn(Stream content, string name, CancellationToken token)
+    /// <summary>A file from the owner, through the app. One that comes for a task needs no sorting, it's clear what it's here for.</summary>
+    public async Task<TakenFile> TakeIn(Stream content, string name, bool forTask, CancellationToken token)
     {
         string _temp = _daily.Unfinished();
         try
         {
             using (FileStream _file = new FileStream(_temp, FileMode.CreateNew)) await content.CopyToAsync(_file, token);
-            TakenFile _taken = _register(_temp, name, Texts.FromOwner);
-            _registry.Pack();
+            TakenFile _taken = _register(_temp, name, Texts.FromOwner, forTask ? LetterKind.Task : null);
+            if (!forTask) _registry.Pack();
             return _taken;
         }
         finally
@@ -245,7 +245,7 @@ public class FileRoom
     /// <summary>
     /// The temp file is moved to its place, or stays if we have the same one. If our own copy of that got lost, this one takes its place.
     /// </summary>
-    private TakenFile _register(string temp, string name, string partner)
+    private TakenFile _register(string temp, string name, string partner, LetterKind? kind = null)
     {
         string _hash = DailyFolder.HashOf(temp);
         string _text = DocumentText.Read(temp, name);
@@ -258,7 +258,7 @@ public class FileRoom
                 DailyFolder.Protect(_path);
                 return _path;
             }
-            (RegistryEntry _entry, bool _isNew) = _registry.AddFile(name, partner, _hash, _text, _place);
+            (RegistryEntry _entry, bool _isNew) = _registry.AddFile(name, partner, _hash, _text, kind, _place);
             if (_isNew) _audit.Write(partner == NasLink.Sendbox ? NasLink.Sendbox : Staff.Owner, "registered", null, _entry.No);
             else
             {

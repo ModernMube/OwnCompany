@@ -1,5 +1,6 @@
 using OwnCompany.Core;
 using OwnCompany.Worker.Code;
+using OwnCompany.Worker.Files;
 
 namespace OwnCompany.Worker.Agents;
 
@@ -10,9 +11,14 @@ namespace OwnCompany.Worker.Agents;
 public class Balint : Colleague
 {
     private readonly CodeRoom _code;
+    private readonly FileRoom _room;
     private readonly Dictionary<long, HashSet<string>> _unfinished = new Dictionary<long, HashSet<string>>();
 
-    public Balint(DeskTools tools) : base(StaffList.Of(Staff.Balint), tools) { _code = tools.Code; }
+    public Balint(DeskTools tools, FileRoom room) : base(StaffList.Of(Staff.Balint), tools)
+    {
+        _code = tools.Code;
+        _room = room;
+    }
 
     protected override int Minutes => Tools.Options.CodeTimeoutMinutes;
 
@@ -33,7 +39,7 @@ public class Balint : Colleague
             _request += _space.Project.Check == "" ? "\nThere's no command to try it with." : "\nrun_check runs this: " + _space.Project.Check;
 
             CheckResult? _last = null;
-            AgentTool[] _mine = _tools(_space, r => _last = r, token);
+            AgentTool[] _mine = _tools(item, _space, r => _last = r, token).Concat(Reading(item)).ToArray();
             string _answer = await Tools.Runner.Run(Staff.Balint, item.Id, new List<Storage.ChatLine>(), _request, _mine, item.IsCareful, token, new RunExtras(MaxSteps: 50));
             bool _isNew = _space.Commit($"{item.Title}\n\nFeladat #{item.ParentId}");
             _unfinished.Remove(item.ParentId.Value);
@@ -52,7 +58,7 @@ public class Balint : Colleague
         base.GiveUp(item, reason);
     }
 
-    private AgentTool[] _tools(CodeSpace space, Action<CheckResult?> checkedAs, CancellationToken token)
+    private List<AgentTool> _tools(WorkItem item, CodeSpace space, Action<CheckResult?> checkedAs, CancellationToken token)
     {
         string _changed(string done)
         {
@@ -61,7 +67,7 @@ public class Balint : Colleague
             return done;
         }
         ToolField _path = new ToolField("path", "Path from the project's folder, like src/Program.cs");
-        return new AgentTool[]
+        List<AgentTool> _all = new List<AgentTool>
         {
             new AgentTool("file_list", "Lists the files of the project.",
                 new ToolField[] { new ToolField("folder", "Only what's under this one", false) },
@@ -100,5 +106,19 @@ public class Balint : Colleague
                     return (_result.IsOk ? "It went through.\n" : "It failed.\n") + _result.Output;
                 }),
         };
+        List<string> _papers = Tools.Registry.PapersOf(item);
+        if (_papers.Count == 0) return _all;
+        _all.Add(new AgentTool("document_copy", "Puts a document that came with the task into the project as it is, a picture or a data file for example.",
+            new ToolField[] { new ToolField("no", "Its registry number: " + string.Join(", ", _papers)), _path },
+            input =>
+            {
+                string _no = input.Text("no").Trim();
+                if (!_papers.Contains(_no)) throw new ArgumentException("only for these: " + string.Join(", ", _papers));
+                FetchedCopy _copy = _room.Fetch(Tools.Registry.Read(_no)!.Entry).GetAwaiter().GetResult();
+                if (_copy.Path == null) return "It didn't work: " + _copy.Problem;
+                space.Take(_copy.Path, input.Text("path"));
+                return _changed("Done.");
+            }));
+        return _all;
     }
 }

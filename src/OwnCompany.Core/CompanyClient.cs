@@ -138,9 +138,11 @@ public class CompanyClient : IDisposable
         return _response.IsSuccessStatusCode ? await _response.Content.ReadFromJsonAsync<Document>() : null;
     }
 
-    public async Task<TakenFile> HandIn(string name, Stream content)
+    /// <summary>With forTask it's going to be attached to a new task, so Brigi doesn't put it on the desk as something to deal with.</summary>
+    public async Task<TakenFile> HandIn(string name, Stream content, bool forTask = false)
     {
-        HttpResponseMessage _response = await _patient.PostAsync("/registry/files?name=" + Uri.EscapeDataString(name), new StreamContent(content));
+        string _url = $"/registry/files?name={Uri.EscapeDataString(name)}&forTask={forTask}";
+        HttpResponseMessage _response = await _patient.PostAsync(_url, new StreamContent(content));
         return (await _response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<TakenFile>())!;
     }
 

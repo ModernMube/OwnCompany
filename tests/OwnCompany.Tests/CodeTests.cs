@@ -78,6 +78,30 @@ public class CodeTests : IDisposable
     }
 
     [Fact]
+    public async Task Attached_picture_gets_into_the_project()
+    {
+        await using (Office _office = new Office())
+        using (CompanyClient _client = _office.Client)
+        {
+            await _office.StartWorker();
+            Assert.Null(await _client.SetProject(_repo, ""));
+            byte[] _picture = { 137, 80, 78, 71, 0, 255, 13, 10 };
+            string _number = (await _client.HandIn("logó.png", new MemoryStream(_picture), true)).No;
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Calls("work_assign", new { assignee = "balint", title = "Logó", details = "Tedd be", project = "demo" }));
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+            _office.Claude.BalintScript.Enqueue(FakeClaude.Calls("document_copy", new { no = _number, path = "../logo.png" }));
+            _office.Claude.BalintScript.Enqueue(FakeClaude.Calls("document_copy", new { no = _number, path = "img/logo.png" }));
+            _office.Claude.BalintScript.Enqueue(FakeClaude.Says("Bekerült."));
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "result", text = "Kész", result_of = "2" }));
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+            await _client.Request(new OwnerRequest("k", "Tedd be a logót", "", false, new List<string> { _number }));
+            await Office.Until(() => _office.Work.Get(1)!.Status == WorkStatus.InOffice, "the code");
+            Assert.Equal(new[] { "img/logo.png" }, (await _client.Details(1))!.Files);
+            Assert.Equal(_picture, (await _client.WorkFile(1, "img/logo.png")).content);
+        }
+    }
+
+    [Fact]
     public async Task Nothing_outside_the_copy_can_be_touched()
     {
         await using (Office _office = new Office())

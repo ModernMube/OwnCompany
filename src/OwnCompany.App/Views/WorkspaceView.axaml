@@ -92,6 +92,7 @@
             <TextBlock Text="{Binding Selected.Number}" FontSize="19" FontWeight="Bold" VerticalAlignment="Center" />
           </DockPanel>
           <TextBlock Classes="faint" Text="{Binding Facts}" TextWrapping="Wrap" />
+          <SelectableTextBlock Text="{Binding Attached}" TextWrapping="Wrap" IsVisible="{Binding Attached.Length}" />
 
           <StackPanel Spacing="8" IsVisible="{Binding CanChange}">
             <TextBlock Classes="faint" Text="Mi változzon?" />

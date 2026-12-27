@@ -62,6 +62,7 @@ public partial class WorkspaceViewModel : ObservableObject
 
     [ObservableProperty] private List<NoteLine> _notes = new List<NoteLine>();
     [ObservableProperty] private List<WorkCard> _subtasks = new List<WorkCard>();
+    [ObservableProperty] private string _attached = "";
     [ObservableProperty] private string _title = "";
     [ObservableProperty] private string _details = "";
     [ObservableProperty] private string _due = "";
@@ -229,6 +230,7 @@ public partial class WorkspaceViewModel : ObservableObject
             Start = card.Item.StartAt?.ToLocalTime().ToString(Words.DateFormat) ?? "";
             IsUrgent = card.Item.IsUrgent;
             Change = "";
+            Attached = "";
             Message = "";
         }
         try
@@ -236,6 +238,7 @@ public partial class WorkspaceViewModel : ObservableObject
             WorkDetails? _found = await _client.Details(card.Item.Id);
             if (_found == null || Selected != card) return;
             Notes = _found.Notes.Select(n => new NoteLine(n)).ToList();
+            Attached = _found.Attached is { Count: > 0 } _files ? "Csatolva: " + string.Join(", ", _files) : "";
             Subtasks = _found.Subtasks.Select(w => new WorkCard(w)).ToList();
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)

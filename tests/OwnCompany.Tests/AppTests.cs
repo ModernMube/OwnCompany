@@ -59,6 +59,32 @@ public class AppTests
     });
 
     [Fact]
+    public Task File_goes_along_with_a_new_task() => _run(async (office, window, main) =>
+    {
+        office.Claude.AdamScript.Enqueue(FakeClaude.Never);
+        await office.StartWorker();
+        await main.Refresh();
+        _click(window, "Új feladat");
+        _type(window, "Mit kell megcsinálni?", "Foglaljátok össze a bérleti szerződést");
+        main.NewFiles.Add(new PickedFile("bérleti szerződés.txt", () => Task.FromResult<Stream>(new MemoryStream(new byte[] { 97, 98 }))));
+        main.NewFiles.Add(new PickedFile("mégse.txt", () => throw new FileNotFoundException("mégse.txt")));
+        _shoot(window, "csatolas");
+        _click(window, "Átadom");
+        await _until(main, () => main.NewMessage.StartsWith("Nem tudtam megnyitni"), "a missing file");
+        Assert.Equal((2, "Foglaljátok össze a bérleti szerződést"), (main.NewFiles.Count, main.NewTitle));
+        Assert.Empty(office.Work.Open());
+
+        _click(window, b => (b.CommandParameter as PickedFile)?.Name == "mégse.txt");
+        _click(window, "Átadom");
+        await _until(main, () => !main.IsWriting && main.Workspace.Lanes.Any(l => l.Cards.Count > 0), "the task");
+        Assert.Empty(main.NewFiles);
+        _click(window, "Munkaterület");
+        _click(window, b => (b.CommandParameter as WorkCard)?.Item.Id == 1);
+        await _until(main, () => main.Workspace.Attached.Contains("bérleti szerződés.txt"), "its file");
+        _shoot(window, "csatolt-fajl");
+    });
+
+    [Fact]
     public Task Memory_can_be_read_and_edited() => _run(async (office, window, main) =>
     {
         Worker.Storage.MemoryStore _memory = new Worker.Storage.MemoryStore(office.Db);
