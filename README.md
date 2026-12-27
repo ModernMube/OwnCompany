@@ -7,6 +7,8 @@ Veronika ír, Lajos utánanéz a dolgoknak, Bálint kódol, Zsuzsa vezeti a kön
 
 A funkciókat és a használatot a honlap mutatja be: **https://modernmube.github.io/OwnCompany/** (a forrása a [webpage](webpage) mappában van). Az adatkezelésről a [PRIVACY.md](PRIVACY.md) szól, angolul.
 
+![A Munkaterület: felül a hét munkatárs, alattuk a feladatok négy oszlopban. Veronika és Ádám dolgozik.](webpage/kepek/ablak-munkaterulet.webp)
+
 | Projekt | Hol fut | Feladata |
 | --- | --- | --- |
 | `OwnCompany.Core` | mindkettőn | közös modellek és az SQLite-segédosztály |
@@ -43,11 +45,11 @@ az Artifacts résznél 90 napig tölthető le az öt csomag. Külön telepített
 
 | Rendszer | Csomag | Mit kell elindítani |
 | --- | --- | --- |
-| Windows (x64) | `OwnCompany-0.1.0-windows-x64.zip` | `OwnCompany.App.exe` |
-| Windows (ARM64) | `OwnCompany-0.1.0-windows-arm64.zip` | `OwnCompany.App.exe` |
-| macOS (Apple Silicon) | `OwnCompany-0.1.0-macos-arm64.zip` | `OwnCompany.app` |
-| Linux (x64) | `OwnCompany-0.1.0-linux-x64.tar.gz` | `OwnCompany.App` |
-| Linux (ARM64) | `OwnCompany-0.1.0-linux-arm64.tar.gz` | `OwnCompany.App` |
+| Windows (x64) | `OwnCompany-0.2.0-windows-x64.zip` | `OwnCompany.App.exe` |
+| Windows (ARM64) | `OwnCompany-0.2.0-windows-arm64.zip` | `OwnCompany.App.exe` |
+| macOS (Apple Silicon) | `OwnCompany-0.2.0-macos-arm64.zip` | `OwnCompany.app` |
+| Linux (x64) | `OwnCompany-0.2.0-linux-x64.tar.gz` | `OwnCompany.App` |
+| Linux (ARM64) | `OwnCompany-0.2.0-linux-arm64.tar.gz` | `OwnCompany.App` |
 
 A mappa fájljait együtt kell tartani, mert az alkalmazás a mellette lévő workert indítja el. A verziószám a `Directory.Build.props` fájlból jön.
 A csomagok nincsenek fejlesztői tanúsítvánnyal aláírva, ezért a macOS és a Windows első indításkor figyelmeztet. macOS-en a Rendszerbeállítások
