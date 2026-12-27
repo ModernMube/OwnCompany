@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Használat – OwnCompany</title>
+<meta name="description" content="Az OwnCompany lapjai és gombjai: Iroda, Munkaterület, Iktató, Memória, Pénzügy, a Telegram-parancsok, a megbízás és a gyakori hibaüzenetek.">
+<link rel="icon" href="kepek/ikon.png">
+<link rel="stylesheet" href="stilus.css">
+</head>
+<body>
+<a class="ugras" href="#tartalom">Ugrás a tartalomra</a>
+<nav class="fejlec" aria-label="Oldalak">
+  <a class="nev" href="index.html">OwnCompany</a>
+  <a href="beallitas.html">Beállítás</a>
+  <a href="hasznalat.html" aria-current="page">Használat</a>
+  <a href="https://github.com/ModernMube/OwnCompany">GitHub</a>
+</nav>
+
+<main id="tartalom">
+<section class="cim">
+  <h1>Használat</h1>
+  <p>Feladatot két helyen adhatsz: Telegramon Szintiának, a saját szavaiddal, vagy az ablakban az <span class="g fo">Új feladat</span> gombbal. Írd bele, ami a munkához kell, mert a munkatársak csak azt tudják, ami a feladatban vagy a memóriában van.</p>
+  <ul class="ugrok">
+    <li><a href="#iroda">Iroda</a></li>
+    <li><a href="#munkaterulet">Munkaterület</a></li>
+    <li><a href="#iktato">Iktató</a></li>
+    <li><a href="#memoria">Memória</a></li>
+    <li><a href="#penzugy">Pénzügy</a></li>
+    <li><a href="#megbizas">Megbízás levélküldésre</a></li>
+    <li><a href="#telegram">Telegram-parancsok</a></li>
+    <li><a href="#keret">Claude-keret</a></li>
+    <li><a href="#leallitas">Bezárás és leállítás</a></li>
+    <li><a href="#hibak">Hibaüzenetek</a></li>
+  </ul>
+</section>
+
+<section class="resz" id="iroda">
+  <h2>Iroda</h2>
+  <p>Ide teszik le, ami elkészült, vagy amiben neked kell dönteni. A bal oldali listában mindegyiknél ott áll, hogy eredmény, kérdés, értesítés vagy jóváhagyásra váró levél. Középen a beszélgetést látod, lent a gombokat, amelyek az adott dologhoz tartoznak.</p>
+  <figure class="ablak"><a href="kepek/ablak-iroda.webp"><img src="kepek/ablak-iroda.webp" width="2480" height="1680" loading="lazy" alt="Az Iroda: balra két várakozó dolog, középen egy elkészült meghívó szövege, lent a gombok."></a></figure>
+  <dl class="gombok">
+    <div><dt><span class="g fo">Rendben, lezárom</span></dt><dd>Elfogadod az eredményt. A kész munkából kimenő irat lesz, saját K- számmal az Iktatóban.</dd></div>
+    <div><dt><span class="g">Visszaadom javításra</span></dt><dd>Írd be a mezőbe, min változtassanak. A gomb addig szürke, amíg a mező üres.</dd></div>
+    <div><dt><span class="g fo">Elküldöm</span></dt><dd>Előbb megmutatja, kinek megy a levél, és rákérdez, mert az elküldött levelet nem lehet visszavonni. Ami akkor a képernyőn van, az megy ki, és K- számot kap.</dd></div>
+    <div><dt><span class="g fo">Vázlatot kérek</span></dt><dd>Bejövő levélnél: Veronika megírja a választ. A mezőbe beírhatod, mi legyen benne.</dd></div>
+    <div><dt><span class="g">Megírom magam</span></dt><dd>Te írod a választ, munkatárs nélkül.</dd></div>
+    <div><dt><span class="g">Elküldöm levélben</span></dt><dd>Egy elkészült szövegből levelet csinál. Még ezután is te küldöd el.</dd></div>
+    <div><dt><span class="g">Elintéztem, lezárom</span></dt><dd>Nincs több dolog a levéllel vagy a fájllal.</dd></div>
+    <div><dt><span class="g fo">Mind letöltése</span></dt><dd>Bálint fájljait és a Brigi által előkeresett iratokat egy általad választott mappába másolja. Egyesével is megy. Bálint fájljai a feladat lezárásakor törlődnek a cégtől, erről előtte figyelmeztetést kapsz.</dd></div>
+    <div><dt><span class="g">Átveszem a kódot</span></dt><dd>Új ágként a projektedbe teszi a változást. A fájljaid és az aktuális ágad nem változnak.</dd></div>
+    <div><dt><span class="g">Elvetem</span></dt><dd>A feladat a részfeladataival együtt az elvetettek közé kerül.</dd></div>
+  </dl>
+  <p>A jóváhagyásra váró levélről, amelyhez 72 óráig nem nyúltál, Szintia egyszer szól.</p>
+</section>
+
+<section class="resz" id="munkaterulet">
+  <h2>Munkaterület</h2>
+  <p>Itt látod, ki min dolgozik. A feladatok négy oszlopban vannak: Sorban, Folyamatban, Az Irodában, Időzítve. Név, állapot, forrás és dátum szerint szűrhetsz, a <span class="g">Lezártak is</span> gombbal a régieket is előhozod.</p>
+  <figure class="ablak"><a href="kepek/ablak-munkaterulet.webp"><img src="kepek/ablak-munkaterulet.webp" width="2480" height="1680" loading="lazy" alt="A Munkaterület: felül a hét munkatárs, alattuk a feladatok négy oszlopban. Veronika és Ádám dolgozik."></a></figure>
+
+  <h3>Feladat módosítása</h3>
+  <p>Kattints a feladatra. Ha éppen senki nem dolgozik rajta, átírhatod a címét, a részleteit és a határidejét. Ha már dolgoznak rajta, a Mi változzon? mezőbe írd be, mit kérsz másképp, és nyomd meg a <span class="g fo">Módosítás küldése</span> gombot. Ádám ezt minden más előtt veszi elő, akkor is, ha fogytán a keret.</p>
+
+  <h3>Egy munkatárs átállítása</h3>
+  <p>Ha a kártyájára kattintasz, megnyílik az adatlapja. Átírhatod a nevét, kicserélheted a fotóját, és megadhatod, melyik Claude-modellel és mekkora efforttal dolgozzon. A promptba az kerül, amit mindig tartson szem előtt. A változás a következő feladatától él, és az eredeti promptot bármikor visszaállíthatod.</p>
+  <figure class="ablak kicsi"><a href="kepek/adatlap.webp"><img src="kepek/adatlap.webp" width="1400" height="1600" loading="lazy" alt="Veronika adatlapja: név, fotó, modell, effort és prompt."></a></figure>
+</section>
+
+<section class="resz" id="iktato">
+  <h2>Iktató</h2>
+  <p>Minden irat itt van, ami bejött vagy kiment. A bejövők száma B-, a kimenőké K- betűvel kezdődik, utána az év és a sorszám. Egy levél a mellékleteivel együtt egy irat.</p>
+  <figure class="ablak"><a href="kepek/ablak-iktato.webp"><img src="kepek/ablak-iktato.webp" width="2480" height="1680" loading="lazy" alt="Az Iktató: balra a kereső és három irat, jobbra egy levél szövege, fölötte Brigi egymondatos összefoglalója."></a></figure>
+  <dl class="gombok">
+    <div><dt><span class="g">Dokumentum iktatása</span></dt><dd>Fájlt adsz át Briginek. Az eredeti a helyén marad. Ha ugyanazt a fájlt kétszer adod át, nem kap új számot.</dd></div>
+    <div><dt><span class="g">Frissítés</span></dt><dd>Most nézi meg a Gmailt, nem várja ki a tíz percet.</dd></div>
+    <div><dt><span class="g fo">Átadom</span></dt><dd>Írd a mezőbe, mit csináljanak az irattal, és feladat lesz belőle.</dd></div>
+    <div><dt>Besorolás</dt><dd>Ha Brigi rosszul döntött, írd át. A küldő következő levelénél figyelembe veszi. Ha tájékoztatónak vagy hirdetésnek sorolod be, a levél lekerül a listáról.</dd></div>
+    <div><dt><span class="g">Előveszem az irattárból</span></dt><dd>A NAS-ról másolatot tesz a mai mappába, és egy nap múlva törli. Ha közben átírtad, előbb megkérdezi, mi legyen vele.</dd></div>
+    <div><dt><span class="g">Lezárom</span></dt><dd>Kész, nincs vele több dolog. A rajta folyó munkát is leállítja. Később újranyithatod.</dd></div>
+  </dl>
+</section>
+
+<section class="resz" id="memoria">
+  <h2>Memória</h2>
+  <p>Amire a munkatársaid emlékeznek, azt itt látod, és itt javíthatod. Szintiának Telegramon is mondhatod, hogy jegyezzen meg valamit. A levelekből senki nem írhat ide.</p>
+  <figure class="ablak"><a href="kepek/ablak-memoria.webp"><img src="kepek/ablak-memoria.webp" width="2480" height="1680" loading="lazy" alt="A Memória: balra három bejegyzés, jobbra egy szabály szövege és a korábbi változata."></a></figure>
+  <table>
+    <thead><tr><th scope="col">Szint</th><th scope="col">Mire való</th><th scope="col">Meddig marad</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Szabály</th><td>Minden feladatnál elolvassák. Csak te írhatod, és a szabályok együtt legfeljebb 2000 karakteresek lehetnek.</td><td>Amíg vissza nem vonod. A régi változatok megmaradnak.</td></tr>
+      <tr><th scope="row">Tartós</th><td>Tények, szokások, javítások. Akkor kapják meg, ha a feladathoz tartozik.</td><td>Amíg nem törlöd.</td></tr>
+      <tr><th scope="row">Átmeneti</th><td>Ami csak néhány napig számít.</td><td>14 napig, ha közben nem kellett semmihez.</td></tr>
+    </tbody>
+  </table>
+  <p>Az elfelejtett bejegyzést 30 napig visszahozhatod az Archívumból.</p>
+  <h3>Stílus tanulása</h3>
+  <p>A <span class="g">Tanuljon a leveleimből</span> gombbal Veronika legfeljebb 25 elküldött leveledből készít útmutatót arról, hogyan írsz; legalább három olyan levél kell hozzá, amelyet te írtál. A <span class="g">Tanuljon a kódomból</span> gombbal Bálint egy mappa 8 utoljára módosított kódfájlját nézi meg. A kész útmutatót az Irodában kapod meg, és csak akkor használják, ha elfogadod. Ha három levélnél is átírod Veronika vázlatát, magától készít egy jobb változatot.</p>
+</section>
+
+<section class="resz" id="penzugy">
+  <h2>Pénzügy</h2>
+  <p>A számlák az Iktatóból maguktól kerülnek ide. Adót vagy más befizetést az <span class="g">Új tétel</span> gombbal vehetsz fel, vagy megmondod Szintiának. A listát szűrheted fizetendőre és várt bevételre is.</p>
+  <figure class="ablak"><a href="kepek/ablak-penzugy.webp"><img src="kepek/ablak-penzugy.webp" width="2480" height="1680" loading="lazy" alt="A Pénzügy: balra két fizetendő tétel, jobbra az egyik számla adatai, lent a Kifizetve gomb."></a></figure>
+  <p>Az üzenet reggel kilenckor jön, három nappal a határidő előtt. Ha a tétel még nyitva van, a határidő utáni reggelen is. Ha utaltál, nyomd meg a <span class="g fo">Kifizetve</span> gombot, ezzel elmarad a következő figyelmeztetés. A <span class="g">Megnézem a dokumentumot</span> gomb az eredeti számlát nyitja meg az Iktatóban.</p>
+</section>
+
+<section class="resz" id="megbizas">
+  <h2>Megbízás levélküldésre</h2>
+  <p>Ha nem akarsz minden levélnél gombot nyomni, a Beállításokban előre engedélyt adhatsz. Megadod, hogy csak választ vagy új levelet is küldhetnek-e, kinek, hány napig (legfeljebb 30) és naponta hányat (legfeljebb 20). Ha a címzetteket üresen hagyod, annak írhatnak, akinek innen már küldtél levelet. Magától ilyenkor sem ír senki senkinek, csak amit kértél.</p>
+  <figure class="ablak kicsi"><a href="kepek/megbizas.webp"><img src="kepek/megbizas.webp" width="1280" height="1092" loading="lazy" alt="A megbízás űrlapja: mit küldhet, kinek, hány napig és naponta hány levelet."></a></figure>
+  <p>Megbízás alatt is az Irodában marad a levél, és melléírja az okát, ha:</p>
+  <ul>
+    <li>hiányzik belőle valami,</li>
+    <li>jelszó, kulcs, kártyaszám vagy bankszámlaszám lehet benne,</li>
+    <li>nem pontosan egy címzettje van, vagy a válasz más címre menne, mint ahonnan a levél jött,</li>
+    <li>a feladat egyszer már járt nálad, vagy arra a levélre már ment válasz,</li>
+    <li>elfogyott a napi keret, vagy Ádám szerint előbb látnod kell.</li>
+  </ul>
+  <p>Az elküldött leveleket utólag az Irodában olvashatod el. A megbízást az ablak tetején a <span class="g">Visszavonom</span> gombbal, Telegramon a <code>/visszavon</code> paranccsal szünteted meg. Az a levél, amelyik addig nem indult el, visszakerül eléd.</p>
+</section>
+
+<section class="resz" id="telegram">
+  <h2>Telegram-parancsok</h2>
+  <p>Ezeket a program a Claude nélkül hajtja végre, a keretedből nem fogyasztanak.</p>
+  <table>
+    <tbody>
+      <tr><th scope="row"><code>/ma</code></th><td>A mai nap: mi vár az Irodában, hány levél jött, mi jár le holnap estig.</td></tr>
+      <tr><th scope="row"><code>/iroda</code></th><td>Ami az Irodában vár rád.</td></tr>
+      <tr><th scope="row"><code>/feladatok</code></th><td>A folyamatban lévő és az időzített feladatok, a számukkal.</td></tr>
+      <tr><th scope="row"><code>/szamlak</code></th><td>A nyitott számlák és befizetések.</td></tr>
+      <tr><th scope="row"><code>/keret</code></th><td>Mennyi fogyott el az 5 órás és a heti Claude-keretből.</td></tr>
+      <tr><th scope="row"><code>/memoria</code></th><td>A bejegyzések listája, a számukkal.</td></tr>
+      <tr><th scope="row"><code>/szabaly Árat csak kérésre írjatok.</code></th><td>Új szabály. Meglévő átírása: <code>/szabaly #12</code> és az új szöveg.</td></tr>
+      <tr><th scope="row"><code>/felejt 12</code></th><td>A 12-es bejegyzés törlése.</td></tr>
+      <tr><th scope="row"><code>/megjegyez 12</code></th><td>A 12-es átmeneti bejegyzés végleg megmarad.</td></tr>
+      <tr><th scope="row"><code>/megbizas 7</code></th><td>Hét napig válaszlevelet küldhetnek azoknak, akiknek innen már írtál, naponta legfeljebb ötöt. Szám nélkül azt mutatja, van-e élő megbízás.</td></tr>
+      <tr><th scope="row"><code>/visszavon</code></th><td>Azonnal megszünteti a megbízást.</td></tr>
+    </tbody>
+  </table>
+  <p>Szintia egyelőre csak szöveges üzenetet tud fogadni, hangot és képet nem.</p>
+</section>
+
+<section class="resz" id="keret">
+  <h2>Claude-keret</h2>
+  <p>Az ablak tetején két csík mutatja, mennyi fogyott el az előfizetésed 5 órás és heti keretéből. Ha bármelyik eléri a 80 százalékot, innentől csak ezek indulnak el:</p>
+  <ul>
+    <li>a sürgősnek jelölt feladatok,</li>
+    <li>amelyeknek a határideje a keret újratöltődése előtt vagy az utána következő két órában van,</li>
+    <li>a válasz, amit Szintia neked ír.</li>
+  </ul>
+  <p>A többi megvárja az újratöltődést. A határt a <code>worker.json</code> fájlban írhatod át, a két beállítás neve <code>FiveHourStop</code> és <code>WeeklyStop</code>. Sokat számít az is, melyik munkatárs milyen modellel és efforttal dolgozik.</p>
+</section>
+
+<section class="resz" id="leallitas">
+  <h2>Bezárás és leállítás</h2>
+  <p>Ha bezárod az ablakot, a cég a háttérben tovább dolgozik, és a menüsor ikonjával hozod vissza. Az ikon menüjében kétféle kilépés van:</p>
+  <dl class="gombok">
+    <div><dt>Ablak bezárása, a cég dolgozik tovább</dt><dd>Az alkalmazás kilép, a munkatársak folytatják, és a Telegram is működik.</dd></div>
+    <div><dt>A cég leállítása és kilépés</dt><dd>Minden megáll. A Telegramra sem válaszol senki, amíg újra meg nem nyitod. Ugyanezt csinálja az ablakban a <span class="g">Leállítás</span> gomb.</dd></div>
+  </dl>
+</section>
+
+<section class="resz" id="hibak">
+  <h2>Hibaüzenetek</h2>
+  <dl class="gombok">
+    <div><dt>A háttérprogram még nem fut, most indítom.</dt><dd>Indulás után néhány másodpercig rendben van. Ha fél perc után is ezt látod, az okot az adatok mappájában, a <code>logs</code> mappában találod.</dd></div>
+    <div><dt>Claude nincs bejelentkezve</dt><dd>Lejárt a bejelentkezés. A <span class="g">Megnézem</span> gomb a Beállításokhoz visz, ott lépj be újra. A feladatok addig megvárnak.</dd></div>
+    <div><dt>Lejárt vagy visszavontad a Gmail-hozzáférést</dt><dd>Ha hetente előjön, a Google-projekted még Testing állapotban van. Nyomd meg benne a Publish app gombot, és jelentkezz be újra.</dd></div>
+    <div><dt>Megszakadt a kapcsolat küldés közben</dt><dd>A program nem találja a levelet az elküldöttek között, és magától nem küldi el még egyszer. Nézd meg a Gmailben, és csak akkor küldd el újra, ha ott sincs.</dd></div>
+    <div><dt>A NAS nem válaszol ezen a címen</dt><dd>Nézd meg, be van-e kapcsolva, és engedélyezve van-e rajta az SMB 2 vagy 3. A macOS külön engedélyt kérhet a helyi hálózathoz, azt is add meg.</dd></div>
+    <div><dt>Kétszer próbálta, de nem sikerült neki</dt><dd>Ami kétszer nem sikerül, azzal nem próbálkoznak tovább, kérdésként eléd teszik. Írd meg másképp, vagy bontsd kisebb részekre.</dd></div>
+  </dl>
+</section>
+</main>
+
+<footer class="lablec">
+  <p>ModernMube, 2026. MIT-licenc. A képeken kitalált adatok vannak. <a href="https://github.com/ModernMube/OwnCompany/blob/main/PRIVACY.md">Adatkezelés (angolul)</a></p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beállítás – OwnCompany</title>
+<meta name="description" content="Az OwnCompany indítása és bekötése: Claude, Telegram, Gmail és naptár, NAS, kódprojektek, saját szerver, adatok törlése.">
+<link rel="icon" href="kepek/ikon.png">
+<link rel="stylesheet" href="stilus.css">
+</head>
+<body>
+<a class="ugras" href="#tartalom">Ugrás a tartalomra</a>
+<nav class="fejlec" aria-label="Oldalak">
+  <a class="nev" href="index.html">OwnCompany</a>
+  <a href="beallitas.html" aria-current="page">Beállítás</a>
+  <a href="hasznalat.html">Használat</a>
+  <a href="https://github.com/ModernMube/OwnCompany">GitHub</a>
+</nav>
+
+<main id="tartalom">
+<section class="cim">
+  <h1>Beállítás</h1>
+  <p>Az induláshoz elég a Claude. A Telegramot, a Gmailt, a NAS-t és a kódprojekteket később is bekötheted, a Beállítások gombbal bármikor visszajutsz ide.</p>
+  <ul class="ugrok">
+    <li><a href="#inditas">Indítás</a></li>
+    <li><a href="#claude">Claude</a></li>
+    <li><a href="#telegram">Telegram</a></li>
+    <li><a href="#gmail">Gmail és naptár</a></li>
+    <li><a href="#nas">NAS</a></li>
+    <li><a href="#projektek">Kódprojektek</a></li>
+    <li><a href="#adatok">Adatok</a></li>
+    <li><a href="#szerver">Saját szerver</a></li>
+  </ul>
+</section>
+
+<section class="resz" id="inditas">
+  <h2>Indítás</h2>
+  <p>Telepítsd a <a href="https://dotnet.microsoft.com/download/dotnet/10.0">.NET 10 SDK-t</a>, majd a Terminálban:</p>
+<pre>git clone https://github.com/ModernMube/OwnCompany.git
+cd OwnCompany
+dotnet run --project src/OwnCompany.App</pre>
+  <p>Az ablak a háttérprogramot is elindítja. macOS-en a jelszavak és a kulcsok a Kulcskarikába kerülnek, máshol egy olyan fájlba, amelyet csak te olvashatsz. Bálint kódellenőrzése egyelőre csak macOS-en fut.</p>
+</section>
+
+<section class="resz" id="claude">
+  <h2>Claude</h2>
+  <p>A munkatársak a Claude Code programban dolgoznak. Ha még nincs a gépeden, a program kiírja a telepítőparancsot, és amint a Claude Code felkerült, magától továbblép:</p>
+<pre>curl -fsSL https://claude.ai/install.sh | bash</pre>
+  <p>Ezután nyomd meg a <span class="g fo">Bejelentkezem a böngészőben</span> gombot, és azzal a fiókkal lépj be, amelyikhez a fizetős előfizetésed tartozik. API-kulcs nem kell. Ha van is a gépeden, a program szándékosan elrejti a munkatársak elől, hogy ne abból fogyasszanak.</p>
+</section>
+
+<section class="resz" id="telegram">
+  <h2>Telegram</h2>
+  <ol>
+    <li>Nyisd meg a Telegramban a <a href="https://t.me/BotFather">@BotFather</a> botot, küldd el neki, hogy <code>/newbot</code>, és adj nevet a botodnak.</li>
+    <li>A válaszában lévő tokent másold a Bot token mezőbe, és nyomd meg a <span class="g fo">Bekötöm a botot</span> gombot.</li>
+    <li>A program mutat egy kódot. Nyisd meg a botot, és nyomd meg a Start gombot, vagy telefonról küldd el neki a kódot.</li>
+  </ol>
+  <p>Aki ezzel a kóddal jelentkezik, azt tekinti a program tulajdonosnak, ezért ne add tovább. Mások üzeneteit eldobja.</p>
+  <figure class="ablak kicsi"><img src="kepek/telegram.webp" width="1280" height="580" loading="lazy" alt="A Telegram kártyája a Beállításokban: rövid leírás, Bot token mező és a Bekötöm a botot gomb."></figure>
+  <p>Ha nem használsz Telegramot, lent a <span class="g">Kezdjük Telegram nélkül</span> gombbal mehetsz tovább. A feladatokat ilyenkor az alkalmazásban adod ki.</p>
+</section>
+
+<section class="resz" id="gmail">
+  <h2>Gmail és naptár</h2>
+  <p>Ez a leghosszabb lépés. A Google minden programtól saját kulcsot kér, és ezt a te fiókodban kell létrehozni. Ingyenes, egyszer kell végigcsinálni, és a kártyán mindegyik ponthoz van gomb, amely a megfelelő Google-oldalt nyitja meg.</p>
+  <ol>
+    <li>Hozz létre egy projektet, a neve lehet OwnCompany.</li>
+    <li>Kapcsold be benne a Gmail API-t és a Google Calendar API-t az Enable gombbal.</li>
+    <li>Add meg az alkalmazás nevét és a címedet. Az Audience résznél válaszd a Personal lehetőséget, ha van. Ha nincs, az Externalt válaszd, és nyomd meg a Publish app gombot is.</li>
+    <li>Hozz létre egy klienst (Create client) Desktop app típussal, és töltsd le a JSON-fájlját.</li>
+    <li>A programban a <span class="g">Kiválasztom a fájlt</span> gombbal add meg. A tartalmát a program eltárolja, a fájlt utána törölheted.</li>
+    <li>Jelentkezz be a böngészőben, és hagyd bejelölve az olvasást, a küldést és a naptárat.</li>
+  </ol>
+  <p>Ha kihagyod a Publish app gombot, a Google hét nap után kijelentkeztet. Ha azt írja, hogy nem ellenőrizte az alkalmazást, az a saját projekted miatt van: Advanced, majd Go to OwnCompany.</p>
+  <p>Az engedély olvasásra és küldésre szól. Törölni vagy címkézni a program nem tud a postafiókodban. A határidőknek saját naptárat készít „OwnCompany határidők” néven, a többi naptáradat nem látja. A frissítés egyirányú: amit a naptárban átírsz, az nem jön vissza a programba.</p>
+</section>
+
+<section class="resz" id="nas">
+  <h2>Irattár a NAS-on</h2>
+  <p>NAS nélkül az iratok a gépeden maradnak. Ha van a hálózatodon olyan, amelyik az SMB 2-es vagy 3-as változatát használja, add meg az IP-címét, a megosztott mappa nevét, a felhasználót és a jelszót, aztán nyomd meg a <span class="g fo">Kapcsolat próbája</span> gombot. Érdemes a NAS-on külön felhasználót létrehozni a programnak, így máshoz nem fér hozzá. Csak otthoni hálózati címet fogad el.</p>
+  <p>A megosztott mappában három mappa lesz:</p>
+  <table>
+    <tbody>
+      <tr><th scope="row"><code>sendbox</code></th><td>Amit ide teszel, azt Brigi bejövő iratként iktatja. A program percenként megnézi, és a fájlt innen elviszi.</td></tr>
+      <tr><th scope="row"><code>inbox</code></th><td>A lezárt bejövő iratok, év és hónap szerint.</td></tr>
+      <tr><th scope="row"><code>outbox</code></th><td>A lezárt kimenő iratok, ugyanígy.</td></tr>
+    </tbody>
+  </table>
+  <p>Egy irat a lezárása után egy nappal kerül át. A program csak akkor törli a gépedről, ha a másolatot visszaolvasta, és az egyezik az eredetivel.</p>
+</section>
+
+<section class="resz" id="projektek">
+  <h2>Kódprojektek</h2>
+  <p>A <span class="g">Projekt hozzáadása</span> gombbal válaszd ki azt a mappát, amelyikben a <code>.git</code> van. Legyen benne legalább egy commit.</p>
+  <p>Megadhatsz egy ellenőrző parancsot is, például ezt: <code>dotnet test</code>. Bálint ezt az egyet futtathatja, elkülönítve: nincs hálózata, csak a másolatba írhat, és a mappáid közül csak a csomagok gyorsítótárát olvashatja. Ha egy csomag még nincs a gyorsítótárban, nem tudja letölteni. A program 10 perc után, vagy 8 GB memória fölött leállítja. Ha üresen hagyod a mezőt, semmit nem futtat.</p>
+</section>
+
+<section class="resz" id="adatok">
+  <h2>Adatok</h2>
+  <p>Az adatbázis, az iratok és a naplók a gépeden vannak. A program fejlesztője nem kap belőlük semmit, és használati statisztika sincs.</p>
+  <table>
+    <tbody>
+      <tr><th scope="row">Az adatok mappája macOS-en</th><td><code>~/Library/Application Support/OwnCompany</code></td></tr>
+      <tr><th scope="row">A napi iratok</th><td><code>~/OwnCompany/Iroda</code>, naponként külön mappában</td></tr>
+      <tr><th scope="row">Saját beállítások</th><td><code>worker.json</code> az adatok mappájában</td></tr>
+    </tbody>
+  </table>
+  <p>Ami elhagyja a gépedet: a Claude megkapja, ami egy-egy feladathoz kell, például az átnézendő levelek elejét, a számlákat a mellékleteikkel, és a kódprojektek szükséges fájljait. A Telegramon átmennek az üzeneteid és az értesítések. A programban nincs titkosítva az adatok mappája, ezért kapcsold be a lemeztitkosítást (macOS-en a FileVaultot). A teljes leírás az <a href="https://github.com/ModernMube/OwnCompany/blob/main/PRIVACY.md">adatkezelési tájékoztatóban</a> van, angolul.</p>
+
+  <h3>Leválasztás és törlés</h3>
+  <p>A <span class="g">Leválasztom a postafiókot</span> gomb törli a Gmail-hozzáférést, és a Google-nál is visszavonja. A <span class="g">Leválasztom a NAS-t</span> gomb a jelszót törli, az iratok a NAS-on maradnak. Ha mindent törölni akarsz a gépről, állítsd le a céget, töröld az adatok mappáját és az <code>~/OwnCompany</code> mappát, macOS-en pedig az <code>OwnCompany</code> nevű bejegyzéseket a Kulcskarikából.</p>
+</section>
+
+<section class="resz" id="szerver">
+  <h2>Saját szerver a Telegramhoz</h2>
+  <p>Alapesetben a Telegram-kapcsolat is a gépeden fut, ezért kikapcsolt gép mellett senki nem válaszol. Ha van egy linuxos szervered, a továbbító részt odateheted. Az fogadja az üzeneteidet, amíg a géped áll, és elküldi a már beütemezett emlékeztetőket. A két gép SSH-n beszél egymással.</p>
+  <p>A telepítés lépéseit a <a href="https://github.com/ModernMube/OwnCompany#a-továbbító-telepítése-vps-re">README</a> írja le.</p>
+</section>
+</main>
+
+<footer class="lablec">
+  <p>ModernMube, 2026. MIT-licenc. A képeken kitalált adatok vannak. <a href="https://github.com/ModernMube/OwnCompany/blob/main/PRIVACY.md">Adatkezelés (angolul)</a></p>
+</footer>
+</body>
+</html>
