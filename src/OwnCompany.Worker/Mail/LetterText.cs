@@ -27,6 +27,9 @@ public static class LetterText
         return _gaps.Success ? (text[.._gaps.Index].Trim(), _gaps.Groups["what"].Value.Trim()) : (text.Trim(), "");
     }
 
+    /// <summary>Places the writer left to be filled in, like [dátum].</summary>
+    public static List<string> Gaps(string body) => Regex.Matches(body, @"\[\p{L}[^\]\n]{0,80}\]").Select(m => m.Value).Distinct().ToList();
+
     /// <summary>A sent letter without what it quotes from the one it answers or forwards.</summary>
     public static string OwnWords(string text)
     {

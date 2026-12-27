@@ -24,7 +24,7 @@ public record NasStatus(string? Address = null, string? Share = null, string? Us
 public record NasLogin(string Address, string Share, string User, string Password);
 
 /// <summary>The ones after IsDone are null only if an older worker answers.</summary>
-public record SetupStatus(ClaudeStatus Claude, TelegramStatus Telegram, bool IsDone, MailStatus? Mail = null, CalendarStatus? Calendar = null, NasStatus? Nas = null, List<CodeProject>? Projects = null);
+public record SetupStatus(ClaudeStatus Claude, TelegramStatus Telegram, bool IsDone, MailStatus? Mail = null, CalendarStatus? Calendar = null, NasStatus? Nas = null, List<CodeProject>? Projects = null, Mandate? Mandate = null);
 
 /// <summary>Content of the json that Google gives for a desktop client.</summary>
 public record GoogleClientFile(string Json);

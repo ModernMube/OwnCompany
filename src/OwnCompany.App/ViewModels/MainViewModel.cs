@@ -11,7 +11,6 @@ public partial class MainViewModel : ObservableObject
     private readonly CompanyClient _client;
     private readonly Action? _startWorker;
     private string _requestKey = Guid.NewGuid().ToString("N");
-    private bool _isBusy;
     private bool _isStopping;
 
     [ObservableProperty]
@@ -34,6 +33,7 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _isWriting;
     [ObservableProperty] private string _warning = "";
     [ObservableProperty] private string _quotaWarning = "";
+    [ObservableProperty] private string _mandateLine = "";
     [ObservableProperty] private bool _isNewUrgent;
 
     [ObservableProperty]
@@ -123,14 +123,15 @@ public partial class MainViewModel : ObservableObject
 
     public async Task Refresh()
     {
-        if (_isBusy || _isStopping) return;
-        _isBusy = true;
+        if (IsBusy || _isStopping) return;
+        IsBusy = true;
         try
         {
             SetupStatus _setup = await _client.Setup(IsSettingUp);
             Setup.Status = _setup;
             if (!_setup.IsDone) IsSettingUp = true;
             Warning = _warningOf(_setup);
+            MandateLine = _setup.Mandate == null ? "" : Words.Mandate(_setup.Mandate);
             if (await _client.IsWorkerOld())
             {
                 //The app was updated under a running worker. It stops here, and the next round starts the new one
@@ -157,9 +158,12 @@ public partial class MainViewModel : ObservableObject
         }
         finally
         {
-            _isBusy = false;
+            IsBusy = false;
         }
     }
+
+    /// <summary>A refresh is under way.</summary>
+    public bool IsBusy { get; private set; }
 
     /// <summary>True if somebody got a new name or face since the last time.</summary>
     private async Task<bool> _meet(List<StaffStatus> staff)

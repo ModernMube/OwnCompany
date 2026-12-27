@@ -67,6 +67,35 @@ public static class Texts
     public const string AnswerTo = "Válasz a(z) {0} számú levélre.";
     public const string ApprovalWaits = "Három napja vár a jóváhagyásodra: {0} (#{1})";
 
+    public const string MandateNone = "Most nincs megbízásom, minden levélhez a te jóváhagyásod kell az Irodában.";
+    public const string MandateHelp = "Megbízás adása: /megbizas és hogy hány napra, például /megbizas 7. Így csak válaszlevelet küldhetek, és csak olyannak, akinek innen már írtál, naponta legfeljebb {0} levelet. Mást a Beállításokban adhatsz meg. Visszavonás: /visszavon";
+    public const string MandateLine = "Megbízásod szerint {0} küldhetek jóváhagyás nélkül, {1} Naponta legfeljebb {2} levelet, ma eddig {3} ment ki. Eddig érvényes: {4}. Visszavonás: /visszavon";
+    public const string MandateReplies = "válaszlevelet";
+    public const string MandateLetters = "levelet";
+    public const string MandateKnown = "csak olyannak, akinek innen már írtál.";
+    public const string MandateNamed = "csak nekik: {0}.";
+    public const string MandateRevoked = "Visszavontam a megbízást. Mostantól megint minden levélhez a te jóváhagyásod kell.";
+    public const string MandateStopped = "Ezt nem vettem figyelembe, mert később visszavontad. Ha mégis kell, írd meg újra.";
+    public const string MandateOver = "Ez a megbízás már lejárt, mire megkaptam.";
+    public const string MandateDays = "A megbízás 1 és {0} nap közötti időre szólhat.";
+    public const string MandateLimit = "Naponta 1 és {0} közötti levelet engedhetsz meg.";
+    public const string MandateBadPartner = "Az egyik cím nem jó. Teljes e-mail-címeket adj meg, vesszővel elválasztva.";
+    public const string MandateEnded = "A megbízás lejárt vagy visszavontad, mielőtt a levél elindult volna.";
+    public const string MandateSent = "A megbízásod alapján elküldtem ezt a levelet: {0}. Címzett: {1}. Az Irodában megnézheted (#{2}).";
+    public const string MandateSentTitle = "Megbízásból elküldve: {0}";
+    public const string MandateSentFacts = "Iktatószám: {0}";
+    public const string MandateSentText = "Ezt a levelet a megbízásod alapján küldtem el.\n\nCímzett: {0}\nTárgy: {1}\n\n{2}";
+    public const string HeldRecipient = "nem pontosan egy címzettje van";
+    public const string HeldSeen = "ez a feladat már járt nálad";
+    public const string HeldNotReply = "a megbízás csak válaszlevélre szól";
+    public const string HeldOtherAddress = "a válasz más címre menne, mint ahonnan a levél jött";
+    public const string HeldPartner = "a megbízás erre a címzettre nem szól";
+    public const string HeldAnswered = "erre már ment vagy próbált menni egy levél";
+    public const string HeldGaps = "hiányos";
+    public const string HeldSecret = "jelszó, kulcs, kártyaszám vagy bankszámlaszám lehet benne";
+    public const string HeldLimit = "elfogyott a mai keret";
+    public const string HeldByAdam = "előbb neked kell látnod";
+
     public const string MemoryNeedsYes = "Ezt csak te törölheted. Ha tényleg felejtsük el, írd ezt: /felejt {0}";
     public const string MemoryOwnerOnly = "Szabályt és stílus-útmutatót csak te írhatsz, a Memória lapon. Szabályt itt is adhatsz: /szabaly és a szövege.";
     public const string MemoryNobody = "Nincs ilyen munkatárs.";

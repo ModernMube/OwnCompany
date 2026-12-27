@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -8,11 +9,15 @@ public record CheckResult(bool IsOk, string Output);
 
 /// <summary>
 /// Runs a project's check where it can't do harm, for the code in it was written by a model. macOS holds the walls: it can write only into the
-/// copy and a temp folder, can't read the owner's files, and there's no internet, no keychain and no other program within reach.
+/// copy and a temp folder, can't read the owner's files, and there's no internet, no keychain and no other program within reach. What we look
+/// after ourselves is the time, the memory, and that nothing is left running behind.
 /// </summary>
 public class Sandbox
 {
     private const int _longestOutput = 6000;
+
+    /// <summary>Makes the check the head of a process group of its own, so all of it can be measured and stopped in one go.</summary>
+    private const string _group = "use POSIX (); POSIX::setsid(); exec { $ARGV[0] } @ARGV; exit 127";
 
     /// <summary>What the usual toolchains need from the owner's folder. Read only, and there are no passwords in these.</summary>
     private static readonly string[] _toolchains = { ".nuget/packages", ".dotnet", ".cargo/bin", ".cargo/registry", ".cargo/git", ".cargo/config.toml", ".rustup", "go/pkg" };
@@ -28,18 +33,22 @@ public class Sandbox
         try
         {
             string _output = Path.Combine(_temp, "check-output");
-            ProcessStartInfo _info = new ProcessStartInfo("/usr/bin/sandbox-exec") { WorkingDirectory = folder, UseShellExecute = false };
+            ProcessStartInfo _info = new ProcessStartInfo("/usr/bin/perl") { WorkingDirectory = folder, UseShellExecute = false };
             //Into a file, so whatever the check leaves running can't hold us up
-            foreach (string _arg in new[] { "-p", _walls(_real(folder), _temp), "/bin/sh", "-c", "exec >\"$0\" 2>&1 </dev/null; ulimit -c 0; ulimit -f 8388608; eval \"$1\"", _output, command }) _info.ArgumentList.Add(_arg);
+            foreach (string _arg in new[] { "-e", _group, "/usr/bin/sandbox-exec", "-p", _walls(_real(folder), _temp), "/bin/sh", "-c", "exec >\"$0\" 2>&1 </dev/null; ulimit -c 0; ulimit -f 8388608; eval \"$1\"", _output, command }) _info.ArgumentList.Add(_arg);
             _setEnvironment(_info, _temp);
             using (Process _check = Process.Start(_info)!)
-            using (token.Register(() => { if (!_check.HasExited) _check.Kill(true); }))
             {
-                bool _isDone = _check.WaitForExit(TimeSpan.FromMinutes(_options.CheckTimeoutMinutes));
-                if (!_isDone) _check.Kill(true);
+                string? _stopped;
+                try { _stopped = _watch(_check, token); }
+                finally
+                {
+                    _check.Kill(true);
+                    kill(-_check.Id, 9);
+                }
                 token.ThrowIfCancellationRequested();
                 string _text = _tail(_output);
-                return _isDone ? new CheckResult(_check.ExitCode == 0, _text == "" ? $"exit code {_check.ExitCode}" : _text) : new CheckResult(false, _text + $"\n[stopped after {_options.CheckTimeoutMinutes} minutes]");
+                return _stopped == null ? new CheckResult(_check.ExitCode == 0, _text == "" ? $"exit code {_check.ExitCode}" : _text) : new CheckResult(false, _text + $"\n[{_stopped}]");
             }
         }
         finally
@@ -48,6 +57,32 @@ public class Sandbox
             catch (IOException) { }
         }
     }
+
+    /// <summary>Waits for the end of it. Gives back why it has to be stopped, null if it finished by itself.</summary>
+    private string? _watch(Process check, CancellationToken token)
+    {
+        Stopwatch _clock = Stopwatch.StartNew();
+        while (!check.WaitForExit(500))
+        {
+            if (token.IsCancellationRequested) return "stopped";
+            if (_clock.Elapsed.TotalMinutes > _options.CheckTimeoutMinutes) return $"stopped after {_options.CheckTimeoutMinutes} minutes";
+            if (_memoryOf(check.Id) > _options.CheckMemoryMb) return $"stopped, it used more than {_options.CheckMemoryMb} MB of memory";
+        }
+        return null;
+    }
+
+    private static long _memoryOf(int group)
+    {
+        using (Process _list = Process.Start(new ProcessStartInfo("/bin/ps", new[] { "-axo", "pgid=,rss=" }) { RedirectStandardOutput = true })!)
+        {
+            string[] _lines = _list.StandardOutput.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            _list.WaitForExit();
+            return _lines.Select(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Where(c => c[0] == group.ToString()).Sum(c => long.Parse(c[1])) / 1024;
+        }
+    }
+
+    [DllImport("libc")]
+    private static extern int kill(int pid, int signal);
 
     private static void _setEnvironment(ProcessStartInfo info, string temp)
     {

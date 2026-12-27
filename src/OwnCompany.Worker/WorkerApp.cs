@@ -43,6 +43,7 @@ public static class WorkerApp
         _builder.Services.AddSingleton<OwnerTime>();
         _builder.Services.AddSingleton<WorkStore>();
         _builder.Services.AddSingleton<Registry>();
+        _builder.Services.AddSingleton<MandateStore>();
         _builder.Services.AddSingleton<LetterDesk>();
         _builder.Services.AddSingleton<MemoryStore>();
         _builder.Services.AddSingleton<StyleBook>();

@@ -131,8 +131,14 @@ public static class Words
         "reminder" => "Emlékeztető",
         "guide" => "Stílus",
         "invoice" => "Iktató",
+        "mandate" => "Megbízás",
         _ => "Munkatárs"
     };
+
+    /// <summary>What Szintia may send without asking, in one sentence.</summary>
+    public static string Mandate(Mandate mandate)
+        => $"{Name(Staff.Szintia)} jóváhagyás nélkül is küldhet {(mandate.Scope == MandateScope.Replies ? "válaszlevelet" : "levelet")} {(mandate.Partners.Count == 0 ? "azoknak, akiknek innen már írtál" : "ezekre a címekre: " + string.Join(", ", mandate.Partners))}. "
+            + $"Ma eddig {mandate.SentToday} ment ki, naponta legfeljebb {mandate.DailyLimit} mehet. Lejár: {When(mandate.ExpiresAt)}.";
 
     public static string Repeat(string? schedule) => schedule switch
     {

@@ -6,8 +6,8 @@ using OwnCompany.Worker.Storage;
 namespace OwnCompany.Worker.Mail;
 
 /// <summary>
-/// The only way out of the company. It sends what the owner approved in the office, letter by letter and to the last character, and no
-/// agent has a tool that leads here. If it can't tell whether a letter went out, it looks among the sent ones, and never just tries again.
+/// The only way out of the company. It sends what the owner approved in the office, or in advance by a mandate, letter by letter and to the
+/// last character, and no agent has a tool that leads here. If it can't tell whether a letter went out, it looks among the sent ones, and never just tries again.
 /// </summary>
 public class OutboundGate : BackgroundService
 {
@@ -52,6 +52,7 @@ public class OutboundGate : BackgroundService
     private async Task _send(ApprovedLetter letter, CancellationToken token)
     {
         if (LetterDesk.HashOf(letter.Account, new LetterEdit(letter.To, letter.Subject, letter.Body)) != letter.Hash) { _failed(letter, Texts.LetterChanged); return; }
+        if (!_letters.IsAllowed(letter)) { _failed(letter, Texts.MandateEnded); return; }
         if (!_mail.CanSend || _mail.Account != letter.Account) { _failed(letter, Texts.CantSend); return; }
 
         byte[] _raw;
@@ -119,7 +120,7 @@ public class OutboundGate : BackgroundService
     private void _sent(ApprovedLetter letter, string mailId)
     {
         _letters.SetSent(letter, mailId);
-        _audit.Write("gate", "letter_sent", letter.WorkItemId, $"{letter.To}, {letter.Hash}, {mailId}");
+        _audit.Write("gate", "letter_sent", letter.WorkItemId, $"{letter.To}, {letter.Hash}, {mailId}{(letter.MandateId == null ? "" : ", by mandate #" + letter.MandateId)}");
         try { _room.WriteOutgoing(); }
         catch (IOException ex) { _log.LogWarning("The copy of a sent letter has to wait: {Error}", ex.Message); }
     }

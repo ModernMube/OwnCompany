@@ -7,6 +7,8 @@ namespace OwnCompany.Worker.Agents;
 /// <summary>The assistant. Takes the owner's requests one by one and answers on Telegram.</summary>
 public class Szintia : Desk
 {
+    private const int _lettersADay = 5;
+
     public Szintia(DeskTools tools) : base(Staff.Szintia, tools) { }
 
     protected override async Task Handle(WorkItem item, CancellationToken token)
@@ -31,10 +33,10 @@ public class Szintia : Desk
     protected override void GiveUp(WorkItem item, string reason)
         => Tools.Work.ToOffice(item.Id, OfficeItemKind.Question, Staff.Szintia, Texts.CantProcess);
 
-    /// <summary>The memory's own commands. They come from the owner's fingers and no model has a say in them. Null if it's something else.</summary>
+    /// <summary>The commands of the memory and of the mandate. They come from the owner's fingers and no model has a say in them. Null if it's something else.</summary>
     private string? _command(WorkItem item)
     {
-        Match _asked = Regex.Match(item.Details.Trim(), @"^/(szab[aá]ly|felejt|megjegyez|mem[oó]ria)(?:@\w+)?(?:\s+(?<rest>.*))?$", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        Match _asked = Regex.Match(item.Details.Trim(), @"^/(szab[aá]ly|felejt|megjegyez|mem[oó]ria|megb[ií]z[aá]s|visszavon)(?:@\w+)?(?:\s+(?<rest>.*))?$", RegexOptions.IgnoreCase | RegexOptions.Singleline);
         if (!_asked.Success || item.SourceType != "telegram") return null;
         string _name = _asked.Groups[1].Value.ToLowerInvariant();
         string _rest = _asked.Groups["rest"].Value.Trim();
@@ -42,16 +44,38 @@ public class Szintia : Desk
         {
             if (_name.StartsWith("mem")) return _memoryList();
             if (_name.StartsWith("szab")) return _rule(_rest);
+            //It was carried out as it came in, see RelaySync. Doing it again could hit a newer mandate
+            if (_name == "visszavon") return Texts.MandateRevoked;
+            if (_name.StartsWith("megb")) return _mandate(item, _rest);
             if (!long.TryParse(_rest.TrimStart('#'), out long _id)) return Texts.MemoryCommandHelp;
             if (_name == "megjegyez") return string.Format(Texts.MemorySaved, _id, Tools.Memory.Keep(_id).Text);
             Tools.Memory.Forget(_id, true);
             return string.Format(Texts.MemoryForgotten, _id);
         }
-        catch (MemoryRefusedException ex)
+        catch (Exception ex) when (ex is MemoryRefusedException or MandateRefusedException)
         {
             return ex.Message;
         }
     }
+
+    /// <summary>On Telegram only the narrowest kind can be given, the rest needs the settings.</summary>
+    private string _mandate(WorkItem item, string days)
+    {
+        if (days == "") return Tools.Mandates.Current is { } _now ? _line(_now) : Texts.MandateNone + "\n\n" + string.Format(Texts.MandateHelp, _lettersADay);
+        if (!Regex.IsMatch(days, @"^\d{1,3}( nap(ra)?)?$")) return string.Format(Texts.MandateHelp, _lettersADay);
+        Mandate _new = Tools.Mandates.Give(new MandateEdit(MandateScope.Replies, "", _lettersADay, int.Parse(days.Split(' ')[0])), item.Created);
+        Tools.Audit.Write(Staff.Owner, "mandate_given", item.Id, $"#{_new.Id}, Telegram, {_new.Scope}, {_new.DailyLimit} a day until {_new.ExpiresAt:u}");
+        return _line(_new);
+    }
+
+    private string _revoke(long workId)
+    {
+        if (Tools.Mandates.Revoke()) Tools.Audit.Write(Staff.Owner, "mandate_revoked", workId, "");
+        return Texts.MandateRevoked;
+    }
+
+    private string _line(Mandate mandate) => string.Format(Texts.MandateLine, mandate.Scope == MandateScope.Replies ? Texts.MandateReplies : Texts.MandateLetters,
+        mandate.Partners.Count == 0 ? Texts.MandateKnown : string.Format(Texts.MandateNamed, string.Join(", ", mandate.Partners)), mandate.DailyLimit, mandate.SentToday, Tools.Time.ToLocal(mandate.ExpiresAt).ToString("yyyy.MM.dd. HH:mm"));
 
     private string _rule(string text)
     {
@@ -78,7 +102,7 @@ public class Szintia : Desk
 
     private string _request(WorkItem item)
     {
-        string _text = $"[sent {Tools.Time.Show(item.Created)}, now {Tools.Time.Show(DateTime.UtcNow)}]\n{(Tools.Quota.Status.TightUntil == null ? "" : $"[{Tools.Quota.Describe()}]\n")}{item.Details}";
+        string _text = $"[sent {Tools.Time.Show(item.Created)}, now {Tools.Time.Show(DateTime.UtcNow)}]\n{(Tools.Quota.Status.TightUntil == null ? "" : $"[{Tools.Quota.Describe()}]\n")}{(Tools.Mandates.Current is { } _now ? $"[mandate in force: {_line(_now)}]\n" : "")}{item.Details}";
         foreach (WorkNote _note in Tools.Work.Notes(item.Id).Where(n => n.Author == Staff.Owner))
             _text += "\n\nThe owner added later: " + _note.Text;
         return _text;
@@ -219,6 +243,8 @@ public class Szintia : Desk
                     return $"#{_item.Id} [{_item.Status}] {_item.Title}\n{_item.Details}\n"
                         + string.Join("\n", Tools.Work.Notes(_id).Select(n => $"{Tools.Staff.NameOf(n.Author)}: {n.Text}"));
                 }),
+
+            new AgentTool("mandate_revoke", "Takes back the owner's mandate, so no letter goes out without their approval. For when they ask for that.", new ToolField[0], input => _revoke(request.Id)),
 
             new AgentTool("memory_save", "Remembers one thing the owner said in this request. Has to come before work_list and work_read, after those nothing can be saved.",
                 new ToolField[]

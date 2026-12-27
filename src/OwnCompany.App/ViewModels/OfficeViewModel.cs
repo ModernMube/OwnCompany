@@ -90,6 +90,7 @@ public partial class OfficeViewModel : ObservableObject
     public string LetterNote => string.Join("\n", new[]
     {
         string.IsNullOrEmpty(Letter?.Missing) ? "" : "Hiányzik: " + Letter.Missing,
+        IsWriting && Letter!.Held != null ? $"{Words.Name(Staff.Szintia)} nem küldte el a megbízásodból, mert {Letter.Held}." : "",
         IsWriting && Letter!.AnswerTo != null && Document?.IsMail == true && Document.Entry.No == Letter.AnswerTo && To != "" && !To.Contains(Document.Entry.Address, StringComparison.OrdinalIgnoreCase)
             ? $"A címzett nem az, aki a levelet írta: {Document.Entry.Address}" : "",
     }.Where(l => l != ""));
@@ -105,7 +106,7 @@ public partial class OfficeViewModel : ObservableObject
 
     /// <summary>A copy from the archive the owner changed. There are only three things to do with that.</summary>
     public bool IsCopy => Selected?.Item.SourceType == "copy";
-    public string AcceptText => IsCopy ? "Maradjon ott" : IsLetter ? "Lezárom küldés nélkül" : HasCode ? "Lezárom átvétel nélkül" : IsResult && IsGuide ? "Jó lesz, használják" : IsResult ? "Rendben, lezárom" : HasDocument ? "Elintéztem, lezárom" : "Lezárom válasz nélkül";
+    public string AcceptText => IsCopy ? "Maradjon ott" : IsLetter ? "Lezárom küldés nélkül" : HasCode ? "Lezárom átvétel nélkül" : IsResult && IsGuide ? "Jó lesz, használják" : IsResult ? "Rendben, lezárom" : HasDocument ? "Elintéztem, lezárom" : Selected?.Item.SourceType == "mandate" ? "Láttam, lezárom" : "Lezárom válasz nélkül";
     public string AnswerText => IsResult || IsLetter ? "Visszaadom javításra" : HasDocument ? "Átadom a csapatnak" : "Válaszolok";
     public string AnswerHint => IsResult || IsLetter ? "Mit javítsanak rajta?" : IsMail ? "Mit csináljanak vele, vagy mi legyen a válaszban?" : HasDocument ? "Mit csináljanak vele?" : "A válaszod";
 

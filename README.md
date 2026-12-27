@@ -2,8 +2,8 @@
 
 A small company run by software agents. The owner talks to Szintia on Telegram, she passes the work on.
 Ádám hands the tasks out and checks them, and what gets done lands in the owner's office in the desktop app.
-Brigi is the secretary: she registers every document that comes in or goes out and keeps the archive. Phases 0 to 5 of the plan are in.
-Veronika writes, Lajos looks things up, Bálint codes, Zsuzsa keeps the books. A letter only goes out after the owner approved it in the Iroda, and nothing in here can publish anything yet.
+Brigi is the secretary: she registers every document that comes in or goes out and keeps the archive. Phases 0 to 6 of the plan are in.
+Veronika writes, Lajos looks things up, Bálint codes, Zsuzsa keeps the books. A letter only goes out after the owner approved it in the Iroda or if it fits the mandate they gave Szintia, and nothing in here can publish anything yet.
 
 | Project | Runs on | Job |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ Veronika writes the draft, Ádám checks it and puts it on the owner's desk as a
 Iroda, and the owner can write one alone too. An address has to come from the owner's words, the memory or the registry, a made-up one is refused. A
 draft nobody touched for 72 hours is mentioned once by Szintia.
 
-The Elküldöm button is the only approval there is. No agent has a tool for it, and it can't be done from Telegram. What was on the screen at that moment gets a
+Without a mandate (below) the Elküldöm button is the only approval there is. No agent has a tool for it, and it can't be done from Telegram. What was on the screen at that moment gets a
 `K-` number and is sealed, triggers in the database (`CompanyDb.cs`) don't let it change. `Mail/OutboundGate.cs` sends it, and that's the only place where anything
 leaves from. An answer goes into the conversation of the original letter.
 
@@ -95,6 +95,17 @@ If Google refuses the letter, it comes back to the desk with the reason. If it i
 letters, a few times `SentCheckSeconds` (15) apart. It never sends the same approval twice: a letter it can't find comes back too, and the owner decides.
 
 Attachments and copies (cc) can't be sent yet.
+
+### Mandates
+
+The owner can let Szintia send letters without the button, in the settings: only replies or new letters too, to the addresses given (or if none is given, to
+anybody the owner has already sent a letter to from here), for at most 30 days, and at most 20 a day. `/megbizas 7` on Telegram gives the narrowest one, replies to known partners
+for 7 days, 5 a day. There's one mandate at a time. "Visszavonom" in the app or `/visszavon` on Telegram ends it at once, and a letter that hasn't left yet comes back to the desk.
+
+It only replaces the last step: nobody answers a letter unless the owner asked for it. `Storage/MandateStore.cs` decides with plain rules, no model has a say in it and
+no agent has a tool to give one. The letter waits in the Iroda like before, with the reason, if it has more than one recipient, goes elsewhere than
+where the letter came from, has something missing, may have a password or a bank account number in it, was on the owner's desk already, or if that letter was answered once. Ádám can hold one back too, he can't let one through. The
+gate and the database check again that the mandate is alive before the letter leaves. What was sent shows up in the Iroda afterwards, with the full text.
 
 ## Memory
 
@@ -134,7 +145,8 @@ made from the last commit, so ignored and uncommitted files never get there. The
 
 He can run one thing, the check command the owner gave for the project (`dotnet test`, for example), as often as he wants. `Code/Sandbox.cs` walls it in with macOS'
 `sandbox-exec`: it can write only into the copy and a temp folder, can't read the owner's folders except the package caches, and has no network. So packages that aren't
-in the cache yet can't be restored, and a `node_modules` that isn't in the repository isn't there. On other systems nothing is run. It stops after `CheckTimeoutMinutes` (10).
+in the cache yet can't be restored, and a `node_modules` that isn't in the repository isn't there. On other systems nothing is run. It stops after `CheckTimeoutMinutes` (10) or above
+`CheckMemoryMb` (8192, looked at twice a second), and whatever it left running is stopped at the end.
 
 The changes are shown in the Iroda, with how the last check went according to the program. "Átveszem a kódot" puts them into the owner's repository as a new branch,
 `feladat-12`. The branch the owner is on and the files there aren't touched, and nothing is pushed.
@@ -192,6 +204,11 @@ The worker follows the 5-hour and the weekly limit of the plan: every run report
 `/usage` every 5 minutes, which costs no tokens. Past `FiveHourStop` (80%) or `WeeklyStop` (90%) only these get started: urgent
 tasks, tasks due before the refill or within two hours after it, and Szintia's answers to the owner. Everything else moves to
 the time of the refill. Both numbers can be changed in `worker.json`. `/keret` on Telegram tells where the plan stands.
+
+## Why there's no Rust in it
+
+The plan left room for Rust where a measurement asks for it. On the owner's machine a Keychain lookup takes about 15 ms and starting the sandbox about 11 ms. The largest
+project has 966 files, a search in it takes 0.03 s, so there's nothing for a file watcher or an index to speed up either. If that changes, this is worth another look.
 
 ## Put the relay on the VPS
 

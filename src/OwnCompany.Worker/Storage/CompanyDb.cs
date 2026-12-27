@@ -108,7 +108,9 @@ public class CompanyDb : Db
             RegistryId INTEGER REFERENCES Registry(Id),
             Raw BLOB,
             MailId TEXT,
-            Error TEXT);
+            Error TEXT,
+            MandateId INTEGER REFERENCES Mandates(Id),
+            Held TEXT);
         CREATE UNIQUE INDEX IF NOT EXISTS IX_Letters_Open ON Letters(WorkItemId) WHERE State<>'Sent';
         CREATE TRIGGER IF NOT EXISTS Letters_Sealed BEFORE UPDATE OF Recipient, Subject, Body, AnswerTo, Account, Hash ON Letters
             WHEN OLD.State IN ('Approved', 'Sending', 'Sent') BEGIN SELECT RAISE(ABORT, 'an approved letter can not be changed'); END;
@@ -119,6 +121,25 @@ public class CompanyDb : Db
             UPDATE Registry SET Status='Closed', ClosedAt=strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), Summary='Nem ment ki.'
             WHERE Status<>'Closed' AND Id IN (SELECT RegistryId FROM Letters WHERE WorkItemId=NEW.Id AND State<>'Sent');
         END;
+
+        CREATE TABLE IF NOT EXISTS Mandates(
+            Id INTEGER PRIMARY KEY AUTOINCREMENT,
+            Scope TEXT NOT NULL,
+            Partners TEXT NOT NULL,
+            DailyLimit INTEGER NOT NULL,
+            GivenAt TEXT NOT NULL,
+            ExpiresAt TEXT NOT NULL,
+            RevokedAt TEXT,
+            CHECK(julianday(ExpiresAt) - julianday(GivenAt) <= 31));
+        CREATE UNIQUE INDEX IF NOT EXISTS IX_Mandates_One ON Mandates((1)) WHERE RevokedAt IS NULL;
+        CREATE TRIGGER IF NOT EXISTS Mandates_NoChange BEFORE UPDATE OF Id, Scope, Partners, DailyLimit, GivenAt, ExpiresAt ON Mandates
+            BEGIN SELECT RAISE(ABORT, 'a mandate can only be revoked'); END;
+        CREATE TRIGGER IF NOT EXISTS Mandates_StaysRevoked BEFORE UPDATE OF RevokedAt ON Mandates WHEN OLD.RevokedAt IS NOT NULL
+            BEGIN SELECT RAISE(ABORT, 'a revoked mandate stays revoked'); END;
+        CREATE TRIGGER IF NOT EXISTS Mandates_NoDelete BEFORE DELETE ON Mandates BEGIN SELECT RAISE(ABORT, 'mandates can not be deleted'); END;
+        CREATE TABLE IF NOT EXISTS MandateStops(
+            Id INTEGER PRIMARY KEY AUTOINCREMENT,
+            At TEXT NOT NULL);
 
         CREATE TABLE IF NOT EXISTS Memory(
             Id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -218,6 +239,16 @@ public class CompanyDb : Db
         END;
         """;
 
+    /// <summary>A letter without the owner's own yes can only move on while the mandate it goes by is alive.</summary>
+    private const string _mandated = """
+        CREATE TRIGGER IF NOT EXISTS Letters_ByMandate BEFORE UPDATE OF State ON Letters
+            WHEN NEW.State IN ('Approved', 'Sending') AND NEW.MandateId IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM Mandates WHERE Id=NEW.MandateId AND RevokedAt IS NULL AND julianday(ExpiresAt) > julianday('now'))
+            BEGIN SELECT RAISE(ABORT, 'the mandate is over'); END;
+        CREATE TRIGGER IF NOT EXISTS Letters_MandateSealed BEFORE UPDATE OF MandateId ON Letters
+            WHEN OLD.State IN ('Approved', 'Sending', 'Sent') BEGIN SELECT RAISE(ABORT, 'an approved letter can not be changed'); END;
+        """;
+
     public CompanyDb(WorkerOptions options) : base(Path.Combine(options.DataFolder, "company.db"), _schema)
     {
         _addColumn("WorkItems", "StartAt", "TEXT");
@@ -225,6 +256,9 @@ public class CompanyDb : Db
         _addColumn("WorkItems", "Postponed", "INTEGER NOT NULL DEFAULT 0");
         _addColumn("WorkItems", "Careful", "INTEGER NOT NULL DEFAULT 0");
         _addColumn("WorkItems", "Project", "TEXT");
+        _addColumn("Letters", "MandateId", "INTEGER REFERENCES Mandates(Id)");
+        _addColumn("Letters", "Held", "TEXT");
+        Exec(_mandated);
         if (Count("SELECT COUNT(*) FROM pragma_table_info('Registry') WHERE name='Status'") == 0) _takeOverLetters(Path.Combine(options.DataFolder, "documents") + Path.DirectorySeparatorChar);
         Exec("CREATE INDEX IF NOT EXISTS IX_WorkItems_Registry ON WorkItems(RegistryNo);"
             + "CREATE TRIGGER IF NOT EXISTS Registry_NewWork AFTER INSERT ON WorkItems WHEN NEW.RegistryNo IS NOT NULL " + _follow

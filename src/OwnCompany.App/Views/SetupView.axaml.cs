@@ -32,6 +32,12 @@ public partial class SetupView : UserControl
         if (_folders.Count > 0 && _folders[0].TryGetLocalPath() is { } _path && DataContext is SetupViewModel _setup) _setup.OpenProject(_path);
     }
 
+    private void _giveMandate(object? sender, RoutedEventArgs e)
+    {
+        MandateButton.Flyout?.Hide();
+        (DataContext as SetupViewModel)?.GiveMandateCommand.Execute(null);
+    }
+
     private async void _signIn(object? sender, RoutedEventArgs e)
     {
         if (DataContext is SetupViewModel _setup && await _setup.StartGmail() is { } _page) await TopLevel.GetTopLevel(this)!.Launcher.LaunchUriAsync(_page);

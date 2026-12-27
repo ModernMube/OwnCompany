@@ -20,7 +20,7 @@ public class Adam : Desk
         List<WorkItem> _before = Tools.Work.Subtasks(item.Id);
         List<NewWork> _subtasks = new List<NewWork>();
         (OfficeItemKind kind, string text)? _post = null;
-        (string? to, string? subject, string? answerTo) _letter = (null, null, null);
+        (string? to, string? subject, string? answerTo, bool isForOwner) _letter = (null, null, null, false);
 
         AgentTool[] _tools =
         {
@@ -56,6 +56,7 @@ public class Adam : Desk
                     new ToolField("reply_to", "Only for a letter: registry number of the mail it answers, if that isn't the one the task is about", false),
                     new ToolField("to", "Only for a letter that isn't a reply: the email address, if the owner, the registry or what is remembered gave one", false),
                     new ToolField("subject", "Only for a letter that isn't a reply: its subject", false),
+                    new ToolField("show_first", "Only for a letter: yes, if the owner wants to see it before it goes, or if it promises, agrees to or refuses something they didn't decide", false),
                 },
                 input =>
                 {
@@ -70,7 +71,7 @@ public class Adam : Desk
                     };
                     if (_kind == OfficeItemKind.ApprovalRequest)
                     {
-                        _letter = (input.Optional("to"), input.Optional("subject"), input.Optional("reply_to"));
+                        _letter = (input.Optional("to"), input.Optional("subject"), input.Optional("reply_to"), input.Optional("show_first") == "yes");
                         Tools.Letters.Check(item, _letter.to, _letter.answerTo);
                     }
                     if (_kind == OfficeItemKind.Result && input.Optional("result_of") == null && _before.Any(s => s.Assignee == Staff.Lajos && s.Status == WorkStatus.Closed) && _before.All(s => s.Assignee == Staff.Lajos || s.Status != WorkStatus.Closed))
@@ -82,7 +83,7 @@ public class Adam : Desk
 
         await Tools.Runner.Run(Staff.Adam, item.Id, new List<ChatLine>(), _describe(item, _before), _tools, false, token);
 
-        if (_post?.kind == OfficeItemKind.ApprovalRequest) Tools.Letters.Post(item, _post.Value.text, _letter.to, _letter.subject, _letter.answerTo);
+        if (_post?.kind == OfficeItemKind.ApprovalRequest) Tools.Letters.Post(item, _post.Value.text, _letter.to, _letter.subject, _letter.answerTo, Tools.Mail.CanSend ? Tools.Mail.Account : null, _letter.isForOwner);
         else if (_post != null) Tools.Work.ToOffice(item.Id, _post.Value.kind, Staff.Adam, _post.Value.text);
         else if (_subtasks.Count > 0) Tools.Work.Assign(item, _subtasks);
         else throw new AgentFailedException("no decision was made");

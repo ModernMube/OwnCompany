@@ -90,7 +90,7 @@
             </Expander>
           </StackPanel>
           <StackPanel Spacing="12" IsVisible="{Binding CanOpenGmail}">
-            <TextBlock Classes="say" Text="Jelentkezz be a böngészőben, és engedélyezd a levelek olvasását, a küldést és a naptárat. Levél csak akkor megy ki, ha az Irodában jóváhagytad. A program saját naptárat készít a határidőknek, a többi naptáradat nem látja. Ha a Google azt írja, hogy nem ellenőrizte az alkalmazást, az a saját projekted miatt van: Advanced, majd Go to OwnCompany." />
+            <TextBlock Classes="say" Text="Jelentkezz be a böngészőben, és engedélyezd a levelek olvasását, a küldést és a naptárat. Levél csak akkor megy ki, ha az Irodában jóváhagytad, vagy megbízást adtál rá. A program saját naptárat készít a határidőknek, a többi naptáradat nem látja. Ha a Google azt írja, hogy nem ellenőrizte az alkalmazást, az a saját projekted miatt van: Advanced, majd Go to OwnCompany." />
             <TextBlock Classes="trouble" Text="{Binding GmailError}" IsVisible="{Binding GmailError.Length}" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Classes="accent" Content="Bejelentkezem a Google-fiókomba" Click="_signIn" />
@@ -114,6 +114,53 @@
             <Button Classes="accent" Content="Bejelentkezem újra a Google-fiókomba" Click="_signIn" IsVisible="{Binding NeedsSignIn}" />
             <Button Content="Leválasztom a postafiókot" Command="{Binding ForgetGmailCommand}" />
           </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="sheet" Padding="28,22" IsVisible="{Binding HasMandate}">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="step" Text="Megbízás levélküldésre" />
+          <TextBlock Classes="say" Text="{Binding MandateLine}" />
+          <Button Classes="accent" Content="Visszavonom a megbízást" Command="{Binding RevokeMandateCommand}" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="sheet" Padding="28,22" IsVisible="{Binding CanGiveMandate}">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="step" Text="Megbízás levélküldésre" />
+          <TextBlock Classes="say" Text="Alapesetben minden levélhez a te jóváhagyásod kell. Ha szeretnéd, az asszisztensed a lenti határok között enélkül is elküldheti, amit kértél. Magától ilyenkor sem ír senkinek. Amit elküldött, azt az Irodában utólag látod, és a megbízást bármikor visszavonhatod, Telegramon is: /visszavon" />
+          <Expander Header="Megbízást adok">
+            <StackPanel Spacing="12">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="faint" Text="Mit küldhet" />
+                <ComboBox Name="ScopeBox" SelectedIndex="{Binding MandateScope}">
+                  <ComboBoxItem Content="Csak választ beérkezett levélre" />
+                  <ComboBoxItem Content="Új levelet is" />
+                </ComboBox>
+              </StackPanel>
+              <StackPanel Spacing="4">
+                <TextBlock Classes="faint" Text="Kinek" />
+                <TextBox Text="{Binding MandatePartners}" PlaceholderText="E-mail-címek vesszővel, például eva@example.com" />
+                <TextBlock Classes="faint" TextWrapping="Wrap" Text="Ha üresen hagyod, mindenkinek, akinek innen már küldtél levelet." />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="24">
+                <StackPanel Spacing="4"><TextBlock Classes="faint" Text="Hány napig" /><ComboBox ItemsSource="{Binding MandateDayChoices}" SelectedItem="{Binding MandateDays}" MinWidth="96" /></StackPanel>
+                <StackPanel Spacing="4"><TextBlock Classes="faint" Text="Naponta legfeljebb hány levelet" /><ComboBox ItemsSource="{Binding MandateLimitChoices}" SelectedItem="{Binding MandateLimit}" MinWidth="96" /></StackPanel>
+              </StackPanel>
+              <TextBlock Classes="say" Text="Az Irodában marad, amiben hiányzik valami, jelszó vagy számlaszám lehet, vagy amit előbb látni szeretnél." />
+              <TextBlock Classes="trouble" Text="{Binding MandateError}" IsVisible="{Binding MandateError.Length}" />
+              <Button Name="MandateButton" Classes="accent" Content="Megadom a megbízást">
+                <Button.Flyout>
+                  <Flyout>
+                    <StackPanel Spacing="10" MaxWidth="320">
+                      <TextBlock TextWrapping="Wrap" Text="{Binding MandateQuestion}" />
+                      <Button Classes="accent" Content="Igen, megadom" Click="_giveMandate" />
+                    </StackPanel>
+                  </Flyout>
+                </Button.Flyout>
+              </Button>
+            </StackPanel>
+          </Expander>
         </StackPanel>
       </Border>
 

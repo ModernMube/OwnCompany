@@ -151,6 +151,23 @@ public class CodeTests : IDisposable
         Assert.True(_clock.Elapsed < TimeSpan.FromSeconds(20));
     }
 
+    [Fact]
+    public async Task Check_leaves_nothing_running_and_cannot_eat_the_memory()
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "the walls are from macOS");
+        Sandbox _sandbox = new Sandbox(new WorkerOptions { CheckMemoryMb = 300 });
+        CheckResult _result = _sandbox.Run(_repo, "nohup sleep 61 >/dev/null 2>&1 & echo $!", TestContext.Current.CancellationToken);
+        Assert.True(_result.IsOk, _result.Output);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(Process.GetProcesses(), p => p.Id == int.Parse(_result.Output));
+
+        Stopwatch _clock = Stopwatch.StartNew();
+        _result = _sandbox.Run(_repo, "perl -e '$x = \"a\" x (600 * 1024 * 1024); sleep 30' & wait", TestContext.Current.CancellationToken);
+        Assert.False(_result.IsOk);
+        Assert.Contains("more than 300 MB", _result.Output);
+        Assert.True(_clock.Elapsed < TimeSpan.FromSeconds(15));
+    }
+
     private CodeSpace _enter(Office office, string check)
     {
         office.Work.Add(new NewWork("x", "", "office", "1") { Assignee = Staff.Adam });

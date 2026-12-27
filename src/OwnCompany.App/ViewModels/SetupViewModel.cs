@@ -15,7 +15,7 @@ public partial class SetupViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(Statement), nameof(IsClaudeMissing), nameof(CanSignIn), nameof(IsSigningIn), nameof(IsClaudeReady), nameof(ClaudeLine), nameof(ClaudeError),
         nameof(IsBotMissing), nameof(IsPairing), nameof(IsBotReady), nameof(TelegramLine), nameof(TelegramError), nameof(PairLink), nameof(PairCode), nameof(FinishText),
         nameof(HasMail), nameof(IsClientMissing), nameof(CanOpenGmail), nameof(IsOpeningGmail), nameof(IsGmailReady), nameof(GmailError), nameof(GmailLine), nameof(GmailPage),
-        nameof(NeedsCalendar), nameof(NeedsSending), nameof(NeedsSignIn), nameof(HasCalendar), nameof(CalendarError), nameof(HasNas), nameof(IsNasReady), nameof(IsEnteringNas), nameof(NasLine), nameof(NasError), nameof(Projects), nameof(HasProjects))]
+        nameof(NeedsCalendar), nameof(NeedsSending), nameof(NeedsSignIn), nameof(HasCalendar), nameof(CalendarError), nameof(HasNas), nameof(IsNasReady), nameof(IsEnteringNas), nameof(NasLine), nameof(NasError), nameof(Projects), nameof(HasProjects), nameof(CanGiveMandate), nameof(HasMandate), nameof(MandateLine))]
     [NotifyCanExecuteChangedFor(nameof(FinishCommand))]
     private SetupStatus? _status;
 
@@ -55,6 +55,24 @@ public partial class SetupViewModel : ObservableObject
     [ObservableProperty] private string _projectCheck = "";
     [ObservableProperty] private string _projectError = "";
     [ObservableProperty] private string _message = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MandateQuestion))]
+    private int _mandateScope;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MandateQuestion))]
+    private string _mandatePartners = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MandateQuestion))]
+    private int _mandateDays = 7;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MandateQuestion))]
+    private int _mandateLimit = 5;
+
+    [ObservableProperty] private string _mandateError = "";
 
     public SetupViewModel(CompanyClient client, Func<Task> refresh)
     {
@@ -103,7 +121,7 @@ public partial class SetupViewModel : ObservableObject
     public bool IsGmailReady => _mail == MailState.Connected;
     public string GmailError => Status?.Mail?.Error ?? "";
     public string GmailLine => $"Összekötve: {Status?.Mail?.Address}. " + (Status?.Mail?.CanSend == true
-        ? "A program olvassa a leveleidet, és azt küldi el, amit az Irodában jóváhagysz. Törölni és módosítani nem tud."
+        ? "A program olvassa a leveleidet, és azt küldi el, amit az Irodában jóváhagysz, vagy amire megbízást adtál. Törölni és módosítani nem tud."
         : "A program csak olvasni tudja a leveleidet, küldeni és törölni nem.");
     public Uri? GmailPage => Status?.Mail?.SignInUrl is { } _url ? new Uri(_url) : null;
 
@@ -112,6 +130,22 @@ public partial class SetupViewModel : ObservableObject
     public bool NeedsSending => IsGmailReady && Status?.Mail?.CanSend == false;
     public bool NeedsSignIn => NeedsCalendar || NeedsSending;
     public string CalendarError => Status?.Calendar?.Error ?? "";
+
+    public bool HasMandate => Status?.Mandate != null;
+    public bool CanGiveMandate => IsGmailReady && Status?.Mail?.CanSend == true && !HasMandate;
+    public string MandateLine => Status?.Mandate == null ? "" : Words.Mandate(Status.Mandate);
+    public int[] MandateDayChoices => new[] { 1, 3, 7, 14, 30 };
+    public int[] MandateLimitChoices => new[] { 1, 3, 5, 10, 20 };
+
+    /// <summary>What the owner is about to say yes to.</summary>
+    public string MandateQuestion => $"{Words.Name(Staff.Szintia)} {MandateDays} napig jóváhagyás nélkül küldhet {(MandateScope == 0 ? "válaszlevelet" : "új levelet és választ is")} "
+        + $"{(MandatePartners.Trim() == "" ? "bárkinek, akinek innen már írtál" : "ezekre a címekre: " + MandatePartners.Trim())}. Naponta legfeljebb {MandateLimit} mehet ki. Az elküldött levelet nem lehet visszavonni.";
+
+    [RelayCommand]
+    private Task GiveMandate() => _do(async () => MandateError = await _client.GiveMandate(new MandateEdit((MandateScope)MandateScope, MandatePartners, MandateLimit, MandateDays)) ?? "");
+
+    [RelayCommand]
+    private Task RevokeMandate() => _do(_client.RevokeMandate);
 
     private NasStatus? _nas => Status?.Nas;
 

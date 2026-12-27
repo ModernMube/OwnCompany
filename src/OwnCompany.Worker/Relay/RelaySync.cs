@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using OwnCompany.Core;
 using OwnCompany.Worker.Storage;
 
@@ -12,14 +13,16 @@ public class RelaySync : BackgroundService
     private readonly RelayClient _relay;
     private readonly WorkStore _work;
     private readonly OwnerChat _chat;
+    private readonly MandateStore _mandates;
     private readonly AuditLog _audit;
     private readonly ILogger<RelaySync> _log;
 
-    public RelaySync(RelayClient relay, WorkStore work, OwnerChat chat, AuditLog audit, ILogger<RelaySync> log)
+    public RelaySync(RelayClient relay, WorkStore work, OwnerChat chat, MandateStore mandates, AuditLog audit, ILogger<RelaySync> log)
     {
         _relay = relay;
         _work = work;
         _chat = chat;
+        _mandates = mandates;
         _audit = audit;
         _log = log;
     }
@@ -64,6 +67,8 @@ public class RelaySync : BackgroundService
                 Assignee = Staff.Szintia,
                 Created = _message.ReceivedAt,
             });
+            //This can't wait until Szintia gets to it, she may be busy with something long
+            if (Regex.IsMatch(_message.Text, @"^\s*/visszavon\b", RegexOptions.IgnoreCase) && _mandates.Revoke(_message.ReceivedAt)) _audit.Write(Staff.Owner, "mandate_revoked", _item.Id, "");
             _audit.Write("relay", "message_received", _item.Id, $"message {_message.MessageId}, sent at {_message.ReceivedAt:u}");
         }
         await _relay.Acknowledge(_messages.Select(m => m.MessageId).ToArray(), token);

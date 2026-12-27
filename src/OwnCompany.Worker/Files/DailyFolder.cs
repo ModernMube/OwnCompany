@@ -23,6 +23,8 @@ public class DailyFolder
     {
         string _today = Path.Combine(_root, _time.ToLocal(DateTime.UtcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         Directory.CreateDirectory(_today);
+        //Other accounts on this machine have no business in here
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(_root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return _today;
     }
 

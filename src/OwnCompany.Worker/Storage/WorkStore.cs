@@ -136,7 +136,7 @@ public class WorkStore
     public bool ToOffice(long id, OfficeItemKind kind, string author, string text)
         => _db.InTransaction(s => _toOffice(s, id, kind, author, text));
 
-    internal static bool ToOfficeIn(DbSession s, long id, OfficeItemKind kind, string author, string text) => _toOffice(s, id, kind, author, text);
+    internal static bool ToOfficeIn(DbSession s, long id, OfficeItemKind kind, string author, string text, bool isQuiet = false) => _toOffice(s, id, kind, author, text, isQuiet);
 
     /// <summary>The letter went out. If the one it answers is still waiting on the desk as another task, that's done too.</summary>
     internal static void CloseSent(DbSession s, long id, string? answered)
@@ -270,6 +270,14 @@ public class WorkStore
         return _item;
     }
 
+    /// <summary>Something that's done already, for the owner to look at. The caller sends word about it.</summary>
+    internal static WorkItem Show(DbSession s, NewWork work, string author, string text)
+    {
+        WorkItem _item = _add(s, work with { Status = WorkStatus.InProgress });
+        _toOffice(s, _item.Id, OfficeItemKind.Notice, author, text, true);
+        return _item;
+    }
+
     /// <summary>The owner is done with this document, so whatever is still open about it ends here.</summary>
     internal static void EndAll(DbSession s, string registryNo)
     {
@@ -384,12 +392,12 @@ public class WorkStore
             AND NOT EXISTS (SELECT 1 FROM WorkItems c WHERE c.ParentId=$id AND c.{_open})
             """, ("$id", parentId));
 
-    private static bool _toOffice(DbSession s, long id, OfficeItemKind kind, string author, string text)
+    private static bool _toOffice(DbSession s, long id, OfficeItemKind kind, string author, string text, bool isQuiet = false)
     {
         if (!_leave(s, id, WorkStatus.InProgress, WorkStatus.InOffice)) return false;
         s.Exec("UPDATE WorkItems SET OfficeKind=$kind WHERE Id=$id", ("$kind", kind), ("$id", id));
         long _noteId = _note(s, id, author, text);
-        _tell(s, $"office:{_noteId}", string.Format(Texts.InOffice, Texts.KindName(kind), id, _get(s, id)!.Title));
+        if (!isQuiet) _tell(s, $"office:{_noteId}", string.Format(Texts.InOffice, Texts.KindName(kind), id, _get(s, id)!.Title));
         return true;
     }
 

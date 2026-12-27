@@ -174,6 +174,11 @@ public class CompanyClient : IDisposable
 
     public async Task ForgetProject(string name) => (await _http.PostAsync("/setup/projects/forget?name=" + Uri.EscapeDataString(name), null)).EnsureSuccessStatusCode();
 
+    /// <summary>Lets Szintia send letters by herself, within these limits. Returns what's wrong with it, or null.</summary>
+    public async Task<string?> GiveMandate(MandateEdit edit) => await _problem(await _http.PostAsJsonAsync("/setup/mandate", edit));
+
+    public async Task RevokeMandate() => (await _http.PostAsync("/setup/mandate/revoke", null)).EnsureSuccessStatusCode();
+
     public async Task<string?> LearnFromMail() => await _problem(await _http.PostAsync("/style/mail", null));
 
     public async Task<string?> LearnFromCode(string folder) => await _problem(await _http.PostAsJsonAsync("/style/code", new CodeFolder(folder)));

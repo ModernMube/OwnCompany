@@ -256,6 +256,49 @@ public class AppTests
     });
 
     [Fact]
+    public Task Mandate_is_given_seen_and_revoked() => _run(async (office, window, main) =>
+    {
+        office.ConnectGmail(false, true);
+        await office.StartWorker();
+        await _until(main, () => !main.IsOffline && main.Office.Statement != "", "worker");
+        _click(window, "Beállítások");
+        await _until(main, () => main.Setup.CanGiveMandate, "settings");
+        Expander _card = window.GetVisualDescendants().OfType<Expander>().Single(e => e.Header as string == "Megbízást adok");
+        _card.IsExpanded = true;
+        _type(window, "E-mail-címek vesszővel, például eva@example.com", "eva");
+        window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MandateButton").BringIntoView();
+        _shoot(window, "megbizas-uj");
+        await main.Setup.GiveMandateCommand.ExecuteAsync(null);
+        Assert.Equal("Az egyik cím nem jó. Teljes e-mail-címeket adj meg, vesszővel elválasztva.", main.Setup.MandateError);
+        main.Setup.MandatePartners = "eva@example.com";
+        Assert.Contains("7 napig jóváhagyás nélkül küldhet válaszlevelet ezekre a címekre: eva@example.com", main.Setup.MandateQuestion);
+        window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MandateButton").BringIntoView();
+        _click(window, "Megadom a megbízást");
+        _shoot(window, "megbizas-kerdes");
+        _click(window, "Igen, megadom");
+        await _until(main, () => main.Setup.HasMandate && main.MandateLine != "", "mandate");
+        _shoot(window, "megbizas-el");
+
+        office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "letter", text = "Szia Éva!", to = "eva@example.com", subject = "Ajánlat" }));
+        office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+        using CompanyClient _client = office.Client;
+        await _client.Request(new OwnerRequest("k", "Írj Évának", "eva@example.com"));
+        await main.Setup.FinishCommand.ExecuteAsync(null);
+        await _until(main, () => main.Office.LetterNote.Contains("nem küldte el a megbízásodból, mert a megbízás csak válaszlevélre szól"), "held letter");
+        _shoot(window, "megbizas-iroda");
+        await _client.GiveMandate(new MandateEdit(MandateScope.Letters, "eva@example.com", 5, 7));
+        await _client.Cancel(1);
+        office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "letter", text = "Szia Éva!\n\nKüldöm az ajánlatot.", to = "eva@example.com", subject = "Ajánlat" }));
+        office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+        await _client.Request(new OwnerRequest("k2", "Írj Évának", "eva@example.com"));
+        await _until(main, () => main.Office.AcceptText == "Láttam, lezárom" && main.Office.Notes.Count == 1, "what was sent");
+        _shoot(window, "megbizas-elkuldve");
+        _click(window, "Visszavonom");
+        await _until(main, () => main.MandateLine == "" && !main.Setup.RevokeMandateCommand.IsRunning, "revoked");
+        Assert.Null((await _client.Setup(false)).Mandate);
+    });
+
+    [Fact]
     public Task Workspace_filters_and_edits() => _run(async (office, window, main) =>
     {
         await office.StartWorker();
@@ -501,12 +544,13 @@ public class AppTests
         office.Claude.VeronikaScript.Enqueue(FakeClaude.Says("Kedves Éva!\n\nA szerda délután tökéletes.\n\nÜdv,\nBéla"));
         office.Claude.AdamScript.Enqueue(FakeClaude.Calls("work_assign", new { assignee = "veronika", title = "Válasz Évának", details = "Írj választ, a szerda jó" }));
         office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
+        //Ádám goes on the moment Veronika is done, so his script has to be there by then
+        long _sub = office.Db.Count("SELECT MAX(Id) + 1 FROM WorkItems");
+        office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "result", result_of = _sub.ToString() }));
+        office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
         _type(window, "Mit csináljanak vele, vagy mi legyen a válaszban?", "Szerda jó");
         _click(window, "Vázlatot kérek");
         await _until(main, () => office.Work.Subtasks(_task).Any(w => w.Status == WorkStatus.Closed), "draft");
-        long _sub = office.Work.Subtasks(_task).Single().Id;
-        office.Claude.AdamScript.Enqueue(FakeClaude.Calls("office_post", new { kind = "result", result_of = _sub.ToString() }));
-        office.Claude.AdamScript.Enqueue(FakeClaude.Says("ok"));
         await _until(main, () => main.Office.Waiting.Any(c => c.Item.Id == _task && c.Item.OfficeKind == OfficeItemKind.Result), "draft in the office");
         main.Office.Selected = main.Office.Waiting.Single(c => c.Item.Id == _task);
         await _until(main, () => main.Office.IsResult && main.Office.FileText.Contains("tökéletes"), "draft shown");
@@ -629,6 +673,7 @@ public class AppTests
         MainWindow _window = new MainWindow { DataContext = _main };
         _window.Show();
         await test(_office, _window, _main);
+        while (_main.IsBusy) await Task.Delay(20);
         _window.Close();
         return true;
     }, CancellationToken.None);

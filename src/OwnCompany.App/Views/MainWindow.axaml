@@ -7,7 +7,7 @@
         Title="OwnCompany" Width="1240" Height="840" MinWidth="1120" MinHeight="640"
         Icon="/Assets/desk.png"
         Background="{DynamicResource Floor}" Foreground="{DynamicResource Ink}">
-  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" Margin="24,18,24,24">
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*" Margin="24,18,24,24">
     <DockPanel IsVisible="{Binding IsWorking}">
       <Button DockPanel.Dock="Right" Classes="accent" Content="Új feladat" Command="{Binding StartWritingCommand}" VerticalAlignment="Center" />
       <Button DockPanel.Dock="Right" Content="Beállítások" Command="{Binding OpenSetupCommand}" Margin="0,0,8,0" VerticalAlignment="Center" />
@@ -65,7 +65,17 @@
       <TextBlock TextWrapping="Wrap" Text="{Binding QuotaWarning}" />
     </Border>
 
-    <Border Grid.Row="4" Classes="sheet" Padding="24" Margin="0,14,0,0" IsVisible="{Binding IsWriting}">
+    <Border Grid.Row="4" Classes="sheet" Padding="20,12" Margin="0,14,0,0">
+      <Border.IsVisible>
+        <MultiBinding Converter="{x:Static BoolConverters.And}"><Binding Path="IsWorking" /><Binding Path="MandateLine" Converter="{x:Static StringConverters.IsNotNullOrEmpty}" /></MultiBinding>
+      </Border.IsVisible>
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="Visszavonom" Command="{Binding Setup.RevokeMandateCommand}" Margin="12,0,0,0" />
+        <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Text="{Binding MandateLine}" />
+      </DockPanel>
+    </Border>
+
+    <Border Grid.Row="5" Classes="sheet" Padding="24" Margin="0,14,0,0" IsVisible="{Binding IsWriting}">
       <StackPanel Spacing="10">
         <TextBlock Classes="faint" Text="{Binding ManagerLine}" />
         <TextBox Text="{Binding NewTitle}" PlaceholderText="Mit kell megcsinálni?" />
@@ -79,8 +89,8 @@
       </StackPanel>
     </Border>
 
-    <v:SetupView Grid.Row="5" DataContext="{Binding Setup}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsSettingUp}" />
-    <Panel Grid.Row="5" Margin="0,20,0,0" IsVisible="{Binding IsWorking}">
+    <v:SetupView Grid.Row="6" DataContext="{Binding Setup}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsSettingUp}" />
+    <Panel Grid.Row="6" Margin="0,20,0,0" IsVisible="{Binding IsWorking}">
       <v:OfficeView DataContext="{Binding Office}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsInOffice}" />
       <v:WorkspaceView DataContext="{Binding Workspace}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsInWorkspace}" />
       <v:RegistryView DataContext="{Binding Registry}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsInRegistry}" />

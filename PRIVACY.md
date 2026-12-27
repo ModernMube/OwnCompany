@@ -11,7 +11,7 @@ This policy describes what data the OwnCompany program handles, where it keeps i
 - It relies on outside services to do its work: Claude, Telegram, Gmail and Google Calendar. You connect to these with your own account or bot.
 - The program sends the text of some of your letters and files to Claude so that they can be sorted. Invoices are sent with their attachments.
 - If you add a code project, its files are sent to Claude as the work on it needs them.
-- It reads your Gmail account, and sends a letter from it only after you approved that letter. It doesn't delete or change any mail.
+- It reads your Gmail account, and sends a letter from it only after you approved that letter, or within the limits of a mandate you gave. It doesn't delete or change any mail.
 - It writes deadlines into a Google calendar of its own. It can't see your other calendars.
 
 ## Who is responsible for the data?
@@ -31,6 +31,7 @@ The developer (ModernMube) provides the program, runs no service for it and does
 | Incoming mail: sender, subject, text, attachments, time | sorting letters, registering and searching the ones that matter | database and `documents` folder on your machine |
 | Files you hand over in the app or put in the `sendbox` folder of your NAS: name, content, time | registering, searching and archiving them | database and daily folder (`~/OwnCompany/Iroda`) on your machine, after closing on your NAS |
 | Letters you write or approve: recipient, subject, text, time | sending and registering them | database and daily folder on your machine, then your NAS |
+| The mandates you gave for sending letters: addresses, limits, times | sending letters without asking each time | database on your machine |
 | Finished work you accepted | registering and archiving it | database and daily folder on your machine, then your NAS |
 | Your Gmail address, your Telegram ID, the name of the bot | setting up the connections | on your machine |
 | The bot token, the Google client details, the Google access and the password of the NAS | signing in | the Keychain on macOS, elsewhere a file only you can read |
@@ -95,7 +96,8 @@ from two days before the connection was made, except what Gmail put under Promot
 sorts as news or ads are deleted from your machine right after that. Only their Gmail ID, their time and your Gmail address are kept, so
 that they aren't downloaded again. A letter you sort as news or an ad yourself only disappears from the list.
 
-A letter is sent only after you press the send button for it, with the recipient, subject and text you see there. It goes out through Gmail, so it's also
+A letter is sent only after you press the send button for it, with the recipient, subject and text you see there. The exception is if you give a mandate: until it
+expires or you revoke it, letters you asked for that fit its limits are sent without that, and you can read them in the Iroda afterwards. Every letter goes out through Gmail, so it's also
 among the sent letters of your account. If it isn't certain whether a letter went out, the program looks for it among your recently sent letters.
 
 If you ask for a style guide, it reads your latest sent letters. These aren't stored, only the guide made from them.
@@ -146,6 +148,7 @@ policies give the details.
   program then deletes its access and asks Google to revoke it too. You can check this in your
   [Google Account](https://myaccount.google.com/connections). Letters that were already downloaded stay on your machine.
 - **Memory:** open the entry in the Memória room and press "Elfelejtjük" (Forget it), or send `/felejt` and its number on Telegram.
+- **Mandate:** "Visszavonom" (Revoke) in the app or `/visszavon` on Telegram ends it at once. That it existed stays in the database.
 - **Calendar:** delete the "OwnCompany határidők" calendar in Google Calendar. While the calendar access is on, the program makes a new
   one, so disconnect the mailbox first.
 - **NAS:** the "Leválasztom a NAS-t" (Disconnect the NAS) button deletes the password. Documents on the NAS can be deleted there.
@@ -160,8 +163,8 @@ The program currently has no way to permanently delete a single letter or task.
 ## Artificial intelligence
 
 Letters and tasks are processed by artificial intelligence, so the sorting, a summary or a deadline can be wrong. Check anything
-important in the original letter. The same goes for the drafts of letters, so read them before you send them, and for code, the answers of the research and
-the amounts of invoices. The program doesn't send mail without your approval, and doesn't publish anything or make payments in your name.
+important in the original letter. The same goes for the drafts of letters, so read them before you send them, keep in mind that under a mandate nobody reads them before they go, and for code, the answers of the research and
+the amounts of invoices. The program doesn't send mail without your approval or mandate, and doesn't publish anything or make payments in your name.
 
 ## Rights
 

@@ -12,8 +12,8 @@ public static class SetupApi
 {
     public static void Map(WebApplication app)
     {
-        app.MapGet("/setup", async (bool fresh, ClaudeCode claude, TelegramLink telegram, MailLink mail, CalendarKeeper calendar, NasLink nas, SetupStore setup)
-            => new SetupStatus(await claude.Status(fresh), telegram.Status, setup.Data.IsDone, mail.Status, calendar.Status, nas.Status, setup.Data.Projects));
+        app.MapGet("/setup", async (bool fresh, ClaudeCode claude, TelegramLink telegram, MailLink mail, CalendarKeeper calendar, NasLink nas, SetupStore setup, MandateStore mandates)
+            => new SetupStatus(await claude.Status(fresh), telegram.Status, setup.Data.IsDone, mail.Status, calendar.Status, nas.Status, setup.Data.Projects, mandates.Current));
         app.MapPost("/setup/claude", (ClaudeCode claude, AuditLog audit) =>
         {
             claude.StartSignIn();
@@ -55,6 +55,23 @@ public static class SetupApi
         {
             code.ForgetProject(name);
             audit.Write(Staff.Owner, "project_forgotten", null, name);
+        });
+        app.MapPost("/setup/mandate", (MandateEdit edit, MandateStore mandates, AuditLog audit) =>
+        {
+            try
+            {
+                Mandate _new = mandates.Give(edit);
+                audit.Write(Staff.Owner, "mandate_given", null, $"#{_new.Id}, {_new.Scope}, {(_new.Partners.Count == 0 ? "known partners" : string.Join(", ", _new.Partners))}, {_new.DailyLimit} a day until {_new.ExpiresAt:u}");
+                return Results.Ok();
+            }
+            catch (MandateRefusedException ex)
+            {
+                return Results.BadRequest(ex.Message);
+            }
+        });
+        app.MapPost("/setup/mandate/revoke", (MandateStore mandates, AuditLog audit) =>
+        {
+            if (mandates.Revoke()) audit.Write(Staff.Owner, "mandate_revoked", null, "");
         });
         app.MapPost("/setup/done", (SetupStore setup) => setup.Change(s => s with { IsDone = true }));
         app.MapPost("/stop", (IHostApplicationLifetime life) => life.StopApplication());

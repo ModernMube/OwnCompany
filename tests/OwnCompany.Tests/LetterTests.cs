@@ -90,7 +90,7 @@ public class LetterTests
         using CompanyClient _client = _office.Client;
         WorkItem _item = await _draft(_office, _client);
         await _office.StopWorker();
-        LetterDesk _desk = new LetterDesk(_office.Db, new Registry(_office.Db, new OwnerTime(_office.Options), _office.Options));
+        LetterDesk _desk = new LetterDesk(_office.Db, new Registry(_office.Db, new OwnerTime(_office.Options), _office.Options), new MandateStore(_office.Db, new OwnerTime(_office.Options)));
         LetterEdit _letter = new LetterEdit("eva@example.com", "Re: Bemutató", "Jó lesz.");
         Assert.True(_desk.Approve(_item.Id, _letter, "bela@example.com"));
         Assert.False(_desk.Approve(_item.Id, _letter, "bela@example.com"));

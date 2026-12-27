@@ -14,6 +14,7 @@ public class WorkerOptions
     /// <summary>Coding takes longer than anything else, and its check can be a whole test suite.</summary>
     public int CodeTimeoutMinutes { get; set; } = 45;
     public double CheckTimeoutMinutes { get; set; } = 10;
+    public int CheckMemoryMb { get; set; } = 8192;
     public long DailyTokenLimit { get; set; } = 500_000;
 
     /// <summary>Percent of the Claude plan. Past these only urgent work gets started, the rest waits for the refill.</summary>
