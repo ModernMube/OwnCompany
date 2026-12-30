@@ -145,12 +145,19 @@
     <Style Selector="Button.card:pointerover /template/ Border#Card, Button.card:focus-visible /template/ Border#Card"><Setter Property="BorderBrush" Value="{DynamicResource Faint}" /></Style>
   </Application.Styles>
 
+  <NativeMenu.Menu>
+    <NativeMenu>
+      <NativeMenuItem Header="Az OwnCompany névjegye" Click="_showAbout" />
+    </NativeMenu>
+  </NativeMenu.Menu>
+
   <TrayIcon.Icons>
     <TrayIcons>
       <TrayIcon Icon="{OnPlatform /Assets/icon.ico, macOS=/Assets/desk.png}" MacOSProperties.IsTemplateIcon="True" ToolTipText="OwnCompany" Clicked="_open">
         <TrayIcon.Menu>
           <NativeMenu>
             <NativeMenuItem Header="Iroda megnyitása" Click="_open" />
+            <NativeMenuItem Header="Az OwnCompany névjegye" Click="_showAbout" />
             <NativeMenuItemSeparator />
             <NativeMenuItem Header="Ablak bezárása, a cég dolgozik tovább" Click="_close" />
             <NativeMenuItem Header="A cég leállítása és kilépés" Click="_stopAll" />

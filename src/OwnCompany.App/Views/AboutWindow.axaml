@@ -1,0 +1,39 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:OwnCompany.App.ViewModels"
+        x:Class="OwnCompany.App.Views.AboutWindow"
+        Title="Az OwnCompany névjegye" Width="460" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterScreen" Icon="/Assets/icon.ico"
+        Background="{DynamicResource Floor}" Foreground="{DynamicResource Ink}">
+  <Border Classes="sheet" Margin="20" Padding="24">
+    <StackPanel Spacing="20">
+      <DockPanel>
+        <Image DockPanel.Dock="Left" Source="/Assets/icon.png" Width="88" Height="88" Margin="0,0,20,0" RenderOptions.BitmapInterpolationMode="HighQuality" />
+        <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="OwnCompany" FontSize="28" FontWeight="Bold" />
+          <SelectableTextBlock x:Name="VersionText" Foreground="{DynamicResource Faint}" />
+        </StackPanel>
+      </DockPanel>
+      <TextBlock TextWrapping="Wrap" Text="Egy kis cég, amelyet szoftverügynökök visznek. Ők dolgoznak nálad:" />
+      <ItemsControl x:Name="Team">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:Person">
+            <StackPanel Spacing="4">
+              <ContentControl Content="{Binding}" HorizontalAlignment="Center" />
+              <TextBlock Classes="faint" Text="{Binding Name}" FontSize="11" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" />
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <StackPanel Orientation="Horizontal" Spacing="20">
+        <HyperlinkButton Padding="0" Content="Honlap" NavigateUri="https://modernmube.github.io/OwnCompany/" />
+        <HyperlinkButton Padding="0" Content="Forráskód" NavigateUri="https://github.com/ModernMube/OwnCompany" />
+      </StackPanel>
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="Bezárás" Click="_close" IsCancel="True" />
+        <TextBlock Classes="faint" Text="© 2026 ModernMube, MIT-licenc" VerticalAlignment="Center" />
+      </DockPanel>
+    </StackPanel>
+  </Border>
+</Window>

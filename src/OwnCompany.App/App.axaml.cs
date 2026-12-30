@@ -12,6 +12,7 @@ namespace OwnCompany.App;
 public partial class App : Application
 {
     private MainWindow? _window;
+    private AboutWindow? _about;
     private MainViewModel? _main;
     private bool _isQuitting;
 
@@ -35,6 +36,7 @@ public partial class App : Application
             {
                 if (_isQuitting || !OperatingSystem.IsMacOS() || MacQuit.IsLoggingOut()) return;
                 e.Cancel = true;
+                _about?.Close();
                 _putAway();
             };
             if (this.TryGetFeature<IActivatableLifetime>() is { } _dock) _dock.Activated += (s, e) => { if (e.Kind == ActivationKind.Reopen) _open(s, e); };
@@ -51,6 +53,18 @@ public partial class App : Application
         _window.Show();
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
         _window.Activate();
+    }
+
+    /// <summary>Stands on its own, it can be opened while the main window is put away.</summary>
+    private void _showAbout(object? sender, EventArgs e)
+    {
+        if (_about == null)
+        {
+            _about = new AboutWindow();
+            _about.Closed += (s, a) => _about = null;
+            _about.Show();
+        }
+        _about.Activate();
     }
 
     /// <summary>Some Linux desktops have no tray at all, there it goes down to the taskbar.</summary>

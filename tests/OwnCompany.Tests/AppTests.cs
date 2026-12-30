@@ -703,6 +703,21 @@ public class AppTests
     });
 
     [Fact]
+    public Task About_window_is_ours() => _run((office, window, main) =>
+    {
+        Assert.Equal("Az OwnCompany névjegye", NativeMenu.GetMenu(Application.Current!)!.Items.OfType<NativeMenuItem>().Single().Header);
+        AboutWindow _about = new AboutWindow();
+        _about.Show();
+        _shoot(_about, "nevjegy");
+        List<string?> _texts = _about.GetVisualDescendants().OfType<TextBlock>().Select(b => b.Text).ToList();
+        Assert.Contains(_texts, t => t != null && System.Text.RegularExpressions.Regex.IsMatch(t, @"^Verzió: \d+\.\d+\.\d+$"));
+        Assert.All(Staff.Everybody, id => Assert.Contains(Person.Of(id).Name, _texts));
+        _click(_about, "Bezárás");
+        Assert.False(_about.IsVisible);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task Stop_button_stops_the_worker_for_good() => _run(async (office, window, main) =>
     {
         bool _isStopped = false;
