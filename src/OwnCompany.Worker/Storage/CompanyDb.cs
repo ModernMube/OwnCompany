@@ -229,6 +229,19 @@ public class CompanyDb : Db
             CheckOk INTEGER,
             CheckOutput TEXT NOT NULL);
 
+        CREATE TABLE IF NOT EXISTS ProfileTalk(
+            Id INTEGER PRIMARY KEY CHECK(Id=1),
+            AskAt TEXT,
+            StartAt TEXT,
+            IsOn INTEGER NOT NULL DEFAULT 0,
+            ReadUntil INTEGER NOT NULL DEFAULT 0,
+            ReadAt TEXT);
+        INSERT OR IGNORE INTO ProfileTalk(Id) VALUES(1);
+        CREATE TABLE IF NOT EXISTS ProfileAnswers(
+            No INTEGER PRIMARY KEY,
+            Question TEXT NOT NULL,
+            Answer TEXT);
+
         CREATE TABLE IF NOT EXISTS CalendarEvents(
             WorkItemId INTEGER PRIMARY KEY REFERENCES WorkItems(Id),
             State TEXT NOT NULL);

@@ -47,6 +47,8 @@ public static class WorkerApp
         _builder.Services.AddSingleton<LetterDesk>();
         _builder.Services.AddSingleton<MemoryStore>();
         _builder.Services.AddSingleton<StyleBook>();
+        _builder.Services.AddSingleton<OwnerProfile>();
+        _builder.Services.AddSingleton<DailyNews>();
         _builder.Services.AddSingleton<BillBook>();
         _builder.Services.AddSingleton<Sandbox>();
         _builder.Services.AddSingleton<CodeRoom>();

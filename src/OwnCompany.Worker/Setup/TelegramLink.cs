@@ -19,18 +19,20 @@ public class TelegramLink : BackgroundService
     private readonly Secrets _secrets;
     private readonly SetupStore _setup;
     private readonly Agents.StaffFiles _staff;
+    private readonly Agents.OwnerProfile _profile;
     private readonly ILoggerFactory _logs;
     private readonly ILogger _log;
     private CancellationTokenSource _change = new CancellationTokenSource();
     private string? _code;
     private string? _error;
 
-    public TelegramLink(WorkerOptions options, Secrets secrets, SetupStore setup, Agents.StaffFiles staff, ILoggerFactory logs)
+    public TelegramLink(WorkerOptions options, Secrets secrets, SetupStore setup, Agents.StaffFiles staff, Agents.OwnerProfile profile, ILoggerFactory logs)
     {
         _options = options;
         _secrets = secrets;
         _setup = setup;
         _staff = staff;
+        _profile = profile;
         _logs = logs;
         _log = logs.CreateLogger<TelegramLink>();
     }
@@ -118,6 +120,7 @@ public class TelegramLink : BackgroundService
                 _code = null;
                 _log.LogInformation("The owner is paired with the bot");
                 await _bot.SendMessage(_message.Chat.Id, string.Format(Texts.Paired, _staff.NameOf(Staff.Szintia)), cancellationToken: until);
+                _profile.AskForTime();
                 return;
             }
         }

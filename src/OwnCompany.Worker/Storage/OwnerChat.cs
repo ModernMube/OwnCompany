@@ -5,6 +5,9 @@ namespace OwnCompany.Worker.Storage;
 /// <summary>One line of the talk between the owner and Szintia.</summary>
 public record ChatLine(bool FromOwner, string Text);
 
+/// <summary>Waits to be handed to the VPS.</summary>
+public record QueuedText(string Key, string Text, DateTime At);
+
 /// <summary>The Telegram conversation as the main machine sees it, plus the texts still to be handed to the VPS.</summary>
 public class OwnerChat
 {
@@ -23,9 +26,17 @@ public class OwnerChat
         => _db.Exec("INSERT OR IGNORE INTO Outbox(Key, Text, CreatedAt) VALUES($key, $text, $now)",
             ("$key", key), ("$text", text), ("$now", DateTime.UtcNow));
 
-    public List<OutgoingText> Unsent()
-        => _db.Query("SELECT Key, Text FROM Outbox WHERE HandedOverAt IS NULL ORDER BY CreatedAt, rowid",
-            r => new OutgoingText(r.GetString(0), r.GetString(1)));
+    /// <summary>Same, but it's part of the talk too, so Szintia knows later that she said it.</summary>
+    public void Say(string key, string text)
+        => _db.InTransaction(s =>
+        {
+            int _count = s.Exec("INSERT OR IGNORE INTO Outbox(Key, Text, CreatedAt) VALUES($key, $text, $now)", ("$key", key), ("$text", text), ("$now", DateTime.UtcNow));
+            return _count > 0 && s.Exec("INSERT INTO ChatLog(FromOwner, Text, At) VALUES(0, $text, $now)", ("$text", text), ("$now", DateTime.UtcNow)) > 0;
+        });
+
+    public List<QueuedText> Unsent()
+        => _db.Query("SELECT Key, Text, CreatedAt FROM Outbox WHERE HandedOverAt IS NULL ORDER BY CreatedAt, rowid",
+            r => new QueuedText(r.GetString(0), r.GetString(1), Core.Db.ReadUtc(r, 2)));
 
     public void MarkHandedOver(string key)
         => _db.Exec("UPDATE Outbox SET HandedOverAt=$now WHERE Key=$key", ("$now", DateTime.UtcNow), ("$key", key));

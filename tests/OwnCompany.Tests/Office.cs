@@ -49,6 +49,18 @@ public class Office : IAsyncDisposable
         ClaudePlan = "pro";
         UsePlan(10, 20);
         File.WriteAllText(Path.Combine(_folder, "setup.json"), """{"IsDone":true}""");
+        Profile = "# A tulajdonos profilja\n\n## Hang\nTegezzük.\n";
+    }
+
+    /// <summary>The md file Szintia keeps about the owner. With null they are strangers yet.</summary>
+    public string? Profile
+    {
+        get => File.Exists(Path.Combine(_folder, "profil.md")) ? File.ReadAllText(Path.Combine(_folder, "profil.md")) : null;
+        set
+        {
+            if (value == null) File.Delete(Path.Combine(_folder, "profil.md"));
+            else File.WriteAllText(Path.Combine(_folder, "profil.md"), value);
+        }
     }
 
     /// <summary>As if the owner had signed in to Gmail earlier.</summary>

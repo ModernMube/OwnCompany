@@ -145,6 +145,31 @@ teszi hozzá a válaszához. Jelszót, kulcsot, kártya- és számlaszámot a tu
 Stílus-útmutató a Memória lap Stílus tanulása gombjával készül: Veronikáé legfeljebb 25 elküldött levélből, Bálinté egy mappa 8 forrásfájljából.
 Az útmutató az Irodába kerül, és csak elfogadás után használják. Ha a tulajdonos 3 levélnél is átírta a vázlatot, Veronika magától készít egy jobb változatot.
 
+## A tulajdonos profilja
+
+Amíg nincs profil, Szintia naponta legfeljebb egyszer megkérdezi, mikor érne rá a tulajdonos 20 rövid kérdésre. Mehet rögtön, egy megadott időpontban, vagy későbbre halasztva.
+A kérdések az `Agents/ProfileQuestions.cs` fájlban vannak, a szövegük szabadon átírható. A betűvel adott válasz és a „kihagyom” modell nélkül megy tovább, a szabad szöveget Szintia nézi meg,
+mert az lehet egy közbevetett kérés is. Félbehagyni bármikor lehet, a válaszok megmaradnak.
+
+A válaszokból a `profil.md` készül az adatok mappájában. Az eleje írja le, hogyan bánjon Szintia a tulajdonossal, ezt minden üzenetnél megkapja. Alatta a 20 válasz és a változások listája áll.
+A fájl kézzel is szerkeszthető. Más munkatárs nem látja, és nem ad semmire jogot: levél továbbra is csak jóváhagyással vagy megbízással megy ki.
+
+Ha legalább egy nap és 10 új üzenet eltelt az utolsó átnézés óta, Szintia összeveti a profilt azzal, amit a tulajdonos írt, és csak azt írja át, ami már nem illik rá. Ha a tulajdonos szól, hogy valami nem
+stimmel, azonnal átírja. A `/profil` megmutatja a profilt, a `/profil újra` elölről kezdi a kérdéseket.
+
+A profil `## Időzítés` részét a program is követi, token nélkül:
+
+```
+- Reggeli összefoglaló: 07:30
+- Esti összefoglaló: hétköznap 18:00
+- Csendes idő: 19:00-07:00
+- Csendes idő: vasárnap egész nap
+```
+
+Az összefoglaló azt sorolja fel, mi vár az Irodában, hány levél jött, mi jár le, és milyen emlékeztetők jönnek. A fő gép küldi: ha ki volt kapcsolva, legfeljebb 4 óra késéssel még elmegy, utána aznap kimarad.
+A csendes időben csak az jön át, amit a tulajdonos kért: a válasz az üzenetére és az általa beállított emlékeztető. A többi értesítés a csendes idő végén, egy üzenetben érkezik. A program saját
+emlékeztetői közül a határidőről szóló a csendes idő elé kerül, a többi utána.
+
 ## Folyamatban lévő feladat módosítása
 
 A tulajdonos a Munkaterületen a feladatnál írhatja be, mi legyen másképp, vagy Szintiának mondja, aki a `work_change` eszközzel adja tovább. A változás Ádám feladatához kerül, és a sorában mindent

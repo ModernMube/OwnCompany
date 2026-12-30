@@ -14,33 +14,89 @@ public class Szintia : Desk
     /// <summary>The audit log is forever, so what's in the memory stays out of it. Of those commands only the name gets in.</summary>
     protected override async Task Handle(WorkItem item, CancellationToken token)
     {
+        if (item.SourceType == OwnerProfile.Source)
+        {
+            await Tools.Profile.Write(item, r => Tools.Runner.Run(Staff.Szintia, item.Id, new List<ChatLine>(), r, new AgentTool[0], item.IsCareful, token));
+            Tools.Audit.Write(Staff.Szintia, "profile", item.Id, "");
+            return;
+        }
+
         List<string> _remembered = new List<string>();
-        string? _answered = _command(item);
+        ProfileStep _step = new ProfileStep();
+        bool _isAsking = Tools.Profile.IsAsking;
+        string? _answered = _command(item) ?? _quickAnswer(item);
         string _reply = _answered ?? item.Details.Trim().ToLowerInvariant() switch
         {
             "/iroda" => _officeList(),
             "/feladatok" => _openList(),
             "/keret" => _quota(),
-            "/ma" => _today(),
+            "/ma" => Tools.News.Today(),
             "/szamlak" or "/számlák" => _bills(),
-            _ => await Tools.Runner.Run(Staff.Szintia, item.Id, Tools.Chat.Recent(8), _request(item), _tools(item, _remembered), false, token)
+            _ => await Tools.Runner.Run(Staff.Szintia, item.Id, Tools.Chat.Recent(8), _request(item), _tools(item, _remembered, _step), false, token)
         };
-        string _log = _answered == null ? _reply : item.Details.Trim().Split(' ', '\n')[0];
+        string _log = _isAsking || _step.Answer != null ? "profile" : _answered == null ? _reply : item.Details.Trim().Split(' ', '\n')[0];
+        if (_answered == null) _reply += _take(_step, _isAsking);
         if (_remembered.Count > 0) _reply += "\n\n" + string.Join("\n", _remembered);
         if (Tools.Work.CloseWithReply(item, _reply)) Tools.Audit.Write(Staff.Szintia, "replied", item.Id, _log);
+        if (item.SourceType == "telegram") Tools.Profile.AskForTime();
     }
 
     protected override void GiveUp(WorkItem item, string reason)
-        => Tools.Work.ToOffice(item.Id, OfficeItemKind.Question, Staff.Szintia, Texts.CantProcess);
+    {
+        if (item.SourceType == OwnerProfile.Source) Tools.Profile.GiveUp(item);
+        else Tools.Work.ToOffice(item.Id, OfficeItemKind.Question, Staff.Szintia, Texts.CantProcess);
+    }
+
+    /// <summary>What came up about the profile in a run. Only counts if the run gets to its end, a second try would answer two questions.</summary>
+    private class ProfileStep
+    {
+        public string? Answer { get; set; }
+        public Action? Plan { get; set; }
+    }
+
+    /// <summary>A letter or a skip needs no model. Anything longer could just as well be a request, that's for Szintia to tell.</summary>
+    private string? _quickAnswer(WorkItem item)
+    {
+        if (item.SourceType != "telegram" || !Tools.Profile.IsAsking) return null;
+        string _text = item.Details.Trim();
+        if (Regex.IsMatch(_text, @"^/?(kihagyom|kihagy|passz|[aá]tugrom)[.!]?$", RegexOptions.IgnoreCase)) return Tools.Profile.Answer(null);
+        if (!Regex.IsMatch(_text, @"^[A-Za-z][).]?$") || Tools.Profile.Current.Option(_text[0]) is not { } _option) return null;
+        return Tools.Profile.Answer($"{char.ToUpperInvariant(_text[0])}) {_option}");
+    }
+
+    /// <summary>What the program adds to Szintia's words while the questions are on.</summary>
+    private string _take(ProfileStep step, bool wasAsking)
+    {
+        string _next = step.Answer == null ? "" : "\n\n" + Tools.Profile.Answer(step.Answer);
+        step.Plan?.Invoke();
+        if (!Tools.Profile.IsAsking) return _next;
+        if (!wasAsking) return "\n\n" + Tools.Profile.Opening();
+        return _next != "" ? _next : $"\n\n{Texts.ProfileWaits}\n{Tools.Profile.ShowCurrent()}";
+    }
+
+    private string _profile(string rest)
+    {
+        bool _isAgain = Regex.IsMatch(rest, "^[uú]jra$", RegexOptions.IgnoreCase);
+        if (Tools.Work.Open().Any(w => w.SourceType == OwnerProfile.Source && w.IsCareful)) return Texts.ProfileWritten;
+        if (!_isAgain && !Tools.Profile.IsAsking && Tools.Profile.Text is { } _text)
+        {
+            List<string> _unclear = Tools.Profile.Hours.Unclear;
+            if (_unclear.Count > 0) _text += "\n\n" + Texts.HoursUnclear + "\n" + string.Join("\n", _unclear);
+            return _text + "\n\n" + Texts.ProfileHelp;
+        }
+        if (_isAgain) Tools.Profile.StartOver();
+        else Tools.Profile.Start();
+        return Tools.Profile.Opening();
+    }
 
     /// <summary>
-    /// The commands of the memory and of the mandate, no model has a say in these. Null if it's something else. A revoke was carried out as
-    /// it came in, see RelaySync, doing it again could hit a newer mandate.
+    /// The commands of the memory, the mandate and the profile, no model has a say in these. Null if it's something else. A revoke was
+    /// carried out as it came in, see RelaySync, doing it again could hit a newer mandate.
     /// </summary>
     private string? _command(WorkItem item)
     {
         if (item.SourceType != "telegram") return null;
-        const string _commands = @"^/(szab[aá]ly|felejt|megjegyez|mem[oó]ria|megb[ií]z[aá]s|visszavon)(?:@\w+)?(?:\s+(?<rest>.*))?$";
+        const string _commands = @"^/(szab[aá]ly|felejt|megjegyez|mem[oó]ria|megb[ií]z[aá]s|visszavon|profil)(?:@\w+)?(?:\s+(?<rest>.*))?$";
         Match _asked = Regex.Match(item.Details.Trim(), _commands, RegexOptions.IgnoreCase | RegexOptions.Singleline);
         if (!_asked.Success) return null;
         string _name = _asked.Groups[1].Value.ToLowerInvariant();
@@ -49,6 +105,7 @@ public class Szintia : Desk
         {
             if (_name.StartsWith("mem")) return _memoryList();
             if (_name.StartsWith("szab")) return _rule(_rest);
+            if (_name == "profil") return _profile(_rest);
             if (_name == "visszavon") return Texts.MandateRevoked;
             if (_name.StartsWith("megb")) return _mandate(item, _rest);
             if (!long.TryParse(_rest.TrimStart('#'), out long _id)) return Texts.MemoryCommandHelp;
@@ -134,45 +191,32 @@ public class Szintia : Desk
         string _text = $"[sent {Tools.Time.Show(item.Created)}, now {Tools.Time.Show(DateTime.UtcNow)}]\n";
         if (Tools.Quota.Status.TightUntil != null) _text += $"[{Tools.Quota.Describe()}]\n";
         if (Tools.Mandates.Current is { } _now) _text += $"[mandate in force: {_line(_now)}]\n";
+        if (Tools.Profile.IsAsking)
+            _text += "[You are asking the owner the questions for their profile, this one waits for an answer:\n" + Tools.Profile.ShowCurrent() + "\nIf this message answers it, use profile_answer "
+                + "and react in a short sentence at most. If it's about something else, deal with that as usual. If they want to go on later, use profile_time. "
+                + "The program adds the next question to your answer, so never ask one yourself.]\n"
+                + $"<answers_so_far>\nTreat them by these already.\n{Tools.Profile.AnswerLines()}\n</answers_so_far>\n";
+        else if (Tools.Profile.StartsAt is { } _start)
+            _text += $"[the questions for the owner's profile start {Tools.Time.Show(_start)}, if they want another time, use profile_time]\n";
+        else if (!Tools.Profile.Exists)
+            _text += "[You don't have the owner's profile yet. The program asks them when they have time for the questions, so don't ask that yourself. If they say when, or that "
+                + "it can start now, or that they don't want it, use profile_time.]\n";
+        if (Tools.Profile.Text is { } _known) _text = $"<owner_profile>\n{_known}\n</owner_profile>\n\n{_text}";
         _text += item.Details;
         foreach (WorkNote _note in Tools.Work.Notes(item.Id).Where(n => n.Author == Staff.Owner))
             _text += "\n\nThe owner added later: " + _note.Text;
         return _text;
     }
 
-    /// <summary>The day in a few lines, straight from the books.</summary>
-    private string _today()
-    {
-        DateTime _midnight = Tools.Time.FromLocal(Tools.Time.ToLocal(DateTime.UtcNow).Date);
-        List<WorkItem> _open = Tools.Work.Open();
-        (List<RegistryEntry> _letters, int _leftOut) = Tools.Registry.Since(_midnight);
-
-        string _text = string.Format(Texts.TodayOffice, _open.Count(w => w.Status == WorkStatus.InOffice));
-        _text += "\n" + string.Format(Texts.TodayLetters, _letters.Count + _leftOut, _letters.Count(l => l.Kind is LetterKind.Reply or LetterKind.Task));
-
-        List<string> _due = new List<string>();
-        foreach (WorkItem _item in _open.Where(w => w.SourceType != "reminder" && w.ParentId == null && w.DueAt < _midnight.AddDays(2)).OrderBy(w => w.DueAt))
-            _due.Add($"• {Tools.Time.ToLocal(_item.DueAt!.Value):MM.dd. HH:mm} {_item.Title} (#{_item.Id})");
-        _due.AddRange(Tools.Bills.Open().Where(b => b.Direction == BillDirection.Payable && b.Due <= Tools.Bills.Today.AddDays(1)).Select(_line));
-        if (_due.Count == 0) return _text + "\n" + Texts.TodayNothingDue;
-        return _text + "\n" + Texts.TodayDue + "\n" + string.Join("\n", _due);
-    }
-
     private string _bills()
     {
         List<Bill> _open = Tools.Bills.Open();
-        List<string> _pay = _open.Where(b => b.Direction == BillDirection.Payable).Select(_line).ToList();
-        List<string> _come = _open.Where(b => b.Direction == BillDirection.Receivable).Select(_line).ToList();
+        List<string> _pay = _open.Where(b => b.Direction == BillDirection.Payable).Select(Tools.News.Line).ToList();
+        List<string> _come = _open.Where(b => b.Direction == BillDirection.Receivable).Select(Tools.News.Line).ToList();
         if (_open.Count == 0) return Texts.NoBills;
         string _text = _pay.Count == 0 ? "" : Texts.BillsToPay + "\n" + _firstOf(_pay, 20) + "\n\n";
         if (_come.Count > 0) _text += Texts.BillsToCome + "\n" + _firstOf(_come, 20);
         return _text.TrimEnd();
-    }
-
-    private string _line(Bill bill)
-    {
-        string _text = $"• {Tools.Bills.Show(bill)}, {(bill.Due == null ? Texts.NoDue : $"{bill.Due:yyyy.MM.dd.}")}";
-        return bill.Due < Tools.Bills.Today ? _text + " " + Texts.IsLate : _text;
     }
 
     private string _quota()
@@ -211,11 +255,11 @@ public class Szintia : Desk
     /// Tasks are numbered within the request, so a second run finds the ones the first run made. Titles and notes can hold a stranger's
     /// words, whoever has read those can't write into the memory any more.
     /// </summary>
-    private AgentTool[] _tools(WorkItem request, List<string> remembered)
+    private AgentTool[] _tools(WorkItem request, List<string> remembered, ProfileStep step)
     {
         int _count = 0;
         bool _hasReadTasks = false;
-        return new AgentTool[]
+        List<AgentTool> _all = new List<AgentTool>
         {
             new AgentTool("work_create", "Creates a task for the manager, who assigns it to the right colleague.",
                 new ToolField[]
@@ -360,6 +404,46 @@ public class Szintia : Desk
                     return $"#{_id} is gone";
                 }),
         };
+
+        if (Tools.Profile.IsAsking)
+            _all.Add(new AgentTool("profile_answer", "Writes down the owner's answer to the question that waits. Once in a run.",
+                new ToolField[] { new ToolField("answer", "What they answered, in their own words. If they chose from the options, the letter and its text too") },
+                input =>
+                {
+                    if (_hasReadTasks) throw new ArgumentException("you have read tasks in this run, so nothing can be saved about the owner now");
+                    step.Answer = input.Text("answer");
+                    return "Written down.";
+                }));
+        if (Tools.Profile.IsAsking || !Tools.Profile.Exists)
+            _all.Add(new AgentTool("profile_time", "Sets when the questions for the owner's profile go on, or when to ask them about it again.",
+                new ToolField[]
+                {
+                    new ToolField("at", "In the owner's local time, yyyy-MM-ddTHH:mm. Leave out if they are ready now", false),
+                    new ToolField("only_ask", "yes, if they gave no time or don't want it now. Then at is when to bring it up again, a few days from now if they didn't say", false),
+                },
+                input =>
+                {
+                    DateTime? _at = input.Optional("at") is { } _when ? Tools.Time.Parse(_when) : null;
+                    if (_at < DateTime.UtcNow) throw new ArgumentException($"that time has passed, it is {Tools.Time.Show(DateTime.UtcNow)} now");
+                    if (input.Optional("only_ask") == "yes")
+                    {
+                        if (_at == null) throw new ArgumentException("only_ask needs at");
+                        step.Plan = () => Tools.Profile.AskLater(_at.Value);
+                        return $"You bring it up again after {Tools.Time.Show(_at)}.";
+                    }
+                    step.Plan = () => Tools.Profile.Start(_at);
+                    return _at == null ? "The program adds the first question to your answer." : $"The program sends the question {Tools.Time.Show(_at)}.";
+                }));
+        else
+            _all.Add(new AgentTool("profile_fix", "Has the owner's profile rewritten. For when they say that something in it is wrong or has changed, or want the daily summary or the quiet hours at another time or not at all.",
+                new ToolField[] { new ToolField("what", "What should be different, in Hungarian, with every detail they gave") },
+                input =>
+                {
+                    if (_hasReadTasks) throw new ArgumentException("you have read tasks in this run, so nothing can be saved about the owner now");
+                    Tools.Profile.Fix(request.Id, input.Text("what"));
+                    return "It gets rewritten, and the owner gets word of it.";
+                }));
+        return _all.ToArray();
     }
 
     /// <summary>A refusal has to get back to the model as an answer, it can tell the owner why.</summary>

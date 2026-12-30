@@ -124,6 +124,34 @@ public static class Texts
     public const string StyleNoCode = "Ebben a mappában nem találtam olyan kódot, amiből tanulni lehet.";
     public const string StyleFailed = "Nem készült el az útmutató: {0}\nHa válaszolsz, újra megpróbálom.";
 
+    public const string MorningTitle = "Reggeli összefoglaló";
+    public const string EveningTitle = "Esti összefoglaló";
+    public const string LettersOfDay = "Brigi az elmúlt 24 órában {0} levelet és fájlt nézett át, ebből {1} igényel választ vagy teendőt.";
+    public const string DueToday = "Ma lejár:";
+    public const string NothingDueToday = "Ma nincs lejáró határidő.";
+    public const string RemindersToCome = "Beállított emlékeztetők:";
+    public const string WhileQuiet = "Ez érkezett a csendes idő alatt:";
+    public const string AlwaysQuiet = "A csendes idők együtt az egész hetet lefedik, ezért egyiket sem veszem figyelembe.";
+    public const string HoursUnclear = "Az Időzítés részben ezt nem tudom követni:";
+
+    public const string ProfileTitle = "A tulajdonos profilja";
+    public const string ProfileAsk = "Szeretnélek jobban megismerni, hogy a lehető legjobban intézhessem a mindennapi ügyeidet. Ehhez {0} rövid kérdésem lenne. Mikor lenne rá néhány perced? Írj egy időpontot, vagy azt, hogy most.";
+    public const string ProfileIntro = "Köszönöm, hogy időt szánsz rám! Ahol betűk vannak, elég egy betűt írnod, de a saját szavaiddal is válaszolhatsz. A „kihagyom” átugorja a kérdést, és ha közben más dolgod akad, szólj, és később folytatjuk.";
+    public const string ProfileGoOn = "Folytassuk ott, ahol abbahagytuk.";
+    public const string ProfileWaits = "Ha folytathatjuk, ez a kérdés vár rád:";
+    public const string ProfileLast = "Köszönöm, ez volt az utolsó kérdés. Összeállítom a profilodat, és szólok, ha kész.";
+    public const string ProfileReady = "Elkészült a profilod, mostantól ehhez igazodom. A /profil paranccsal elolvashatod, és ha valamit rosszul látok benne, csak írd meg.";
+    public const string ProfileRaw = "Nem sikerült összefoglalnom a válaszaidat, ezért egyelőre magukhoz a válaszokhoz igazodom. Napi összefoglalót és csendes időt ezekből még nem tudok beállítani. A /profil paranccsal megnézheted őket.";
+    public const string ProfileFixed = "Átírtam a profilodat. {0}";
+    public const string ProfileSame = "Átnéztem a profilodat, de nem találtam benne, mit kellene átírni. A /profil paranccsal elolvashatod.";
+    public const string ProfileNotFixed = "Nem sikerült átírnom a profilodat. Megfogalmaznád másképp, mi változzon benne?";
+    public const string ProfileHelp = "Ha valami nem stimmel, írd meg, és átírom. A kérdéseket a /profil újra paranccsal kezdjük elölről.";
+    public const string ProfileWritten = "Most állítom össze a profilodat, szólok, ha kész.";
+    public const string ProfileBuild = "Profil összeállítása";
+    public const string ProfileFix = "Profil átnézése";
+    public const string ProfileFirst = "Elkészült a válaszaidból.";
+    public const string ProfileSkipped = "(kihagyta)";
+
     public const string CantAnswer = "Nem tudok válaszolni a kérdésre.";
     public const string NoSourceFor = "Ehhez nem találtam hivatalos forrást: {0}";
     public const string ResearchCut = "a kutatás a vége előtt megszakadt, lehet, hogy nem teljes";

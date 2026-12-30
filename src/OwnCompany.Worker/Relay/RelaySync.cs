@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using OwnCompany.Core;
+using OwnCompany.Worker.Agents;
 using OwnCompany.Worker.Storage;
 
 namespace OwnCompany.Worker.Relay;
@@ -13,15 +14,19 @@ public class RelaySync : BackgroundService
     private readonly RelayClient _relay;
     private readonly WorkStore _work;
     private readonly OwnerChat _chat;
+    private readonly DailyNews _news;
+    private readonly OwnerProfile _profile;
     private readonly MandateStore _mandates;
     private readonly AuditLog _audit;
     private readonly ILogger<RelaySync> _log;
 
-    public RelaySync(RelayClient relay, WorkStore work, OwnerChat chat, MandateStore mandates, AuditLog audit, ILogger<RelaySync> log)
+    public RelaySync(RelayClient relay, WorkStore work, OwnerChat chat, DailyNews news, OwnerProfile profile, MandateStore mandates, AuditLog audit, ILogger<RelaySync> log)
     {
         _relay = relay;
         _work = work;
         _chat = chat;
+        _news = news;
+        _profile = profile;
         _mandates = mandates;
         _audit = audit;
         _log = log;
@@ -77,10 +82,10 @@ public class RelaySync : BackgroundService
 
     private async Task _pushReplies(CancellationToken token)
     {
-        foreach (OutgoingText _text in _chat.Unsent())
+        foreach (Parcel _parcel in _news.Outgoing(DateTime.UtcNow))
         {
-            await _relay.Send(_text, token);
-            _chat.MarkHandedOver(_text.Key);
+            await _relay.Send(_parcel.Text, token);
+            foreach (string _key in _parcel.Keys) _chat.MarkHandedOver(_key);
         }
     }
 
@@ -88,7 +93,8 @@ public class RelaySync : BackgroundService
     private async Task _syncReminders(CancellationToken token)
     {
         List<WorkItem> _coming = _work.Reminders(DateTime.UtcNow.AddDays(14));
-        List<RelayReminder> _reminders = _coming.Select(w => new RelayReminder(w.Id.ToString(), w.DueAt!.Value, "⏰ " + w.Title)).ToList();
+        OwnerHours _hours = _profile.Hours;
+        List<RelayReminder> _reminders = _coming.Select(w => new RelayReminder(w.Id.ToString(), _news.When(w, _hours, DateTime.UtcNow), "⏰ " + w.Title)).ToList();
         string[] _sent = await _relay.SyncReminders(_reminders, token);
         foreach (WorkItem _item in _coming.Where(w => _sent.Contains(w.Id.ToString())))
         {

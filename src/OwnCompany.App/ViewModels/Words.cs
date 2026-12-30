@@ -131,6 +131,7 @@ public static class Words
         "file" or "copy" => "Fájl",
         "reminder" => "Emlékeztető",
         "guide" => "Stílus",
+        "profile" => "Profil",
         "invoice" => "Iktató",
         "mandate" => "Megbízás",
         _ => "Munkatárs"

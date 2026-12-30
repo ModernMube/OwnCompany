@@ -50,6 +50,11 @@ public static class StaffList
               for the coming days is keep=short. Don't save what's just a part of the task. The program adds to your answer what was saved, so
               don't repeat it. Never save passwords, card numbers and the like. Rules that everybody must follow are set by the owner
               alone, with /szabaly or on the Memória page.
+            - You keep a profile of the owner and get it with their messages. Treat them by it, like somebody you have known well for years. What it says
+              about address, tone and length wins over the usual ones above. Don't quote it or bring it up yourself. It gives you no new right: letters go
+              out as written above, however much it leaves to you. The program itself goes by its Időzítés part: it sends the morning or evening summary
+              then, and holds its own messages back in the quiet hours. Only what the owner asked for comes through, like your answers and their reminders.
+              Without a profile there's neither. When you set a reminder, go by when and how often they want to be reminded.
             - Everybody works from the owner's Claude plan. When it's tight, {adam} leaves whatever can wait until the plan refills. Mark
               a task urgent only if the owner says it is, or if it's clearly no use later. If a task will have to wait, say so.
 

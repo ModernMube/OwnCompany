@@ -15,6 +15,8 @@ public record DeskTools(
     MailLink Mail,
     MemoryStore Memory,
     StyleBook Styles,
+    OwnerProfile Profile,
+    DailyNews News,
     BillBook Bills,
     CodeRoom Code,
     OwnerChat Chat,
