@@ -21,6 +21,29 @@ public class ProfileTests
 
     private static OwnerProfile _profile(Office office) => new OwnerProfile(office.Db, office.Work, new OwnerChat(office.Db), new OwnerTime(office.Options), office.Options);
 
+    private static string _zoneWhereItIs(int hour)
+    {
+        int _ahead = (hour - DateTime.UtcNow.Hour + 36) % 24 - 12;
+        return "--Company:TimeZone=Etc/GMT" + (_ahead > 0 ? $"-{_ahead}" : $"+{-_ahead}");
+    }
+
+    /// <summary>They don't have to write first, but nobody gets asked at night.</summary>
+    [Theory]
+    [InlineData(12, 1)]
+    [InlineData(2, 0)]
+    public async Task Asks_by_itself_in_the_daytime(int hour, int expected)
+    {
+        await using (Office _office = new Office())
+        {
+            _office.Profile = null;
+            await _office.StartRelay();
+            await _office.StartWorker(_zoneWhereItIs(hour));
+            if (expected > 0) await Office.Until(() => _office.Telegram.Sent.Count > 0, "the question about time");
+            await Task.Delay(1500, TestContext.Current.CancellationToken);
+            Assert.Equal(expected, _office.Telegram.Sent.Count(t => t.Contains("20 rövid kérdésem")));
+        }
+    }
+
     [Fact]
     public async Task Twenty_answers_become_the_profile()
     {
@@ -28,7 +51,7 @@ public class ProfileTests
         {
             _office.Profile = null;
             await _office.StartRelay();
-            await _office.StartWorker();
+            await _office.StartWorker(_zoneWhereItIs(2));
             _office.Claude.Script.Enqueue(FakeClaude.Says("Szia!"));
             await _say(_office, "Szia", "20 rövid kérdésem lenne");
             Assert.Contains("don't have the owner's profile", _requests(_office).Last());

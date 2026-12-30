@@ -1,6 +1,7 @@
 using OwnCompany.Core;
 using OwnCompany.Worker.Agents;
 using OwnCompany.Worker.Code;
+using OwnCompany.Worker.Setup;
 using OwnCompany.Worker.Storage;
 
 namespace OwnCompany.Worker;
@@ -16,16 +17,20 @@ public class MemoryKeeper : BackgroundService
     private readonly CodeRoom _code;
     private readonly OwnerProfile _profile;
     private readonly DailyNews _news;
+    private readonly SetupStore _setup;
+    private readonly OwnerTime _time;
     private readonly OwnerChat _chat;
     private readonly WorkerOptions _options;
 
-    public MemoryKeeper(MemoryStore memory, StyleBook styles, CodeRoom code, OwnerProfile profile, DailyNews news, OwnerChat chat, WorkerOptions options)
+    public MemoryKeeper(MemoryStore memory, StyleBook styles, CodeRoom code, OwnerProfile profile, DailyNews news, SetupStore setup, OwnerTime time, OwnerChat chat, WorkerOptions options)
     {
         _memory = memory;
         _styles = styles;
         _code = code;
         _profile = profile;
         _news = news;
+        _setup = setup;
+        _time = time;
         _chat = chat;
         _options = options;
     }
@@ -41,6 +46,7 @@ public class MemoryKeeper : BackgroundService
             _code.Clean();
             _news.Keep(DateTime.UtcNow);
             _profile.Keep();
+            if (_setup.Data.IsDone && _time.ToLocal(DateTime.UtcNow).Hour is >= 8 and < 20) _profile.AskForTime();
             await Task.Delay(TimeSpan.FromSeconds(_options.MemorySeconds), stoppingToken);
         }
     }

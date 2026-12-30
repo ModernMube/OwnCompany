@@ -147,7 +147,7 @@ Az útmutató az Irodába kerül, és csak elfogadás után használják. Ha a t
 
 ## A tulajdonos profilja
 
-Amíg nincs profil, Szintia naponta legfeljebb egyszer megkérdezi, mikor érne rá a tulajdonos 20 rövid kérdésre. Mehet rögtön, egy megadott időpontban, vagy későbbre halasztva.
+Amíg nincs profil, Szintia 8 és 20 óra között magától, máskor a tulajdonos üzenete után megkérdezi, mikor érne rá 20 rövid kérdésre, naponta legfeljebb egyszer. Mehet rögtön, egy megadott időpontban, vagy későbbre halasztva.
 A kérdések az `Agents/ProfileQuestions.cs` fájlban vannak, a szövegük szabadon átírható. A betűvel adott válasz és a „kihagyom” modell nélkül megy tovább, a szabad szöveget Szintia nézi meg,
 mert az lehet egy közbevetett kérés is. Félbehagyni bármikor lehet, a válaszok megmaradnak.
 

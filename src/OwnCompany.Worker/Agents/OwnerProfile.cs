@@ -86,8 +86,8 @@ public class OwnerProfile
     {
         Talk _now = _talk();
         if (Exists || _now.IsOn || _now.StartAt != null || _now.AskAt > DateTime.UtcNow || _isBeingWritten()) return;
-        _set("AskAt", DateTime.UtcNow.AddDays(1));
-        _chat.Say($"profile-ask:{DateTime.UtcNow:yyyyMMddHHmmss}", string.Format(Texts.ProfileAsk, ProfileQuestions.All.Length));
+        int _count = _db.Exec("UPDATE ProfileTalk SET AskAt=$next WHERE AskAt IS NULL OR AskAt <= $now", ("$next", DateTime.UtcNow.AddDays(1)), ("$now", DateTime.UtcNow));
+        if (_count > 0) _chat.Say($"profile-ask:{DateTime.UtcNow:yyyyMMddHHmmss}", string.Format(Texts.ProfileAsk, ProfileQuestions.All.Length));
     }
 
     /// <summary>Not now. We come up with it again at that time.</summary>
