@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using OwnCompany.App.ViewModels;
 
 namespace OwnCompany.App.Views;
@@ -9,6 +10,9 @@ namespace OwnCompany.App.Views;
 public partial class RegistryView : UserControl
 {
     public RegistryView() { InitializeComponent(); }
+
+    /// <summary>The command goes first, same as in the memory.</summary>
+    private void _closeFlyout(object? sender, RoutedEventArgs e) => Dispatcher.UIThread.Post(() => RemoveButton.Flyout!.Hide());
 
     private async void _handIn(object? sender, RoutedEventArgs e)
     {

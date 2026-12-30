@@ -238,6 +238,58 @@ public class FileTests
     }
 
     [Fact]
+    public async Task Removed_document_goes_with_its_files_and_its_number_stays_taken()
+    {
+        using (FakeNas _nas = new FakeNas())
+        await using (Office _office = new Office())
+        using (CompanyClient _client = _office.Client)
+        {
+            string[] _settings = { $"--Company:NasPort={_nas.Port}", "--Company:NasSeconds=1" };
+            await _office.StartWorker(_settings.Append("--Company:ArchiveHours=0").ToArray());
+            await _client.ConnectNas(new NasLogin("127.0.0.1", "company", "iroda", FakeNas.Password));
+            _office.Claude.BrigiScript.Enqueue(FakeClaude.Says("1 | task | - | Jegyzet."));
+            await _client.HandIn("jegyzet.txt", _bytes("fölösleges"));
+            await Office.Until(() => _office.Work.Open().Any(w => w.Status == WorkStatus.InOffice), "desk");
+            await _client.CloseDocument(1);
+            await Office.Until(() => _client.Document(1).Result!.Entry.Path == null, "archived");
+            await _office.StopWorker();
+
+            await _office.StartWorker(_settings);
+            string _copy = (await _client.Fetch(1)).Path!;
+            File.WriteAllText(_copy, "átírva");
+            Assert.Equal(string.Format(Texts.CopyInTheWay, _copy), await _client.RemoveDocument(1));
+            File.WriteAllText(_copy, "fölösleges");
+            _nas.Stop();
+            Assert.Equal(Texts.NasSilent, await _client.RemoveDocument(1));
+            Assert.True(File.Exists(_copy));
+            Assert.Single(await _client.Registry("folosleges"));
+            _nas.Start();
+            Assert.Null(await _client.RemoveDocument(1));
+            Assert.Null(await _client.RemoveDocument(1));
+            Assert.Empty(_nas.Files("inbox"));
+            Assert.False(File.Exists(_copy));
+            Assert.Empty(await _client.Registry(""));
+            Assert.Null(await _client.Document(1));
+
+            _office.Claude.BrigiScript.Enqueue(FakeClaude.Says("2 | task | - | Mégis kell."));
+            Assert.Equal(new TakenFile(_no(2), true), await _client.HandIn("mégis.txt", _bytes("fölösleges")));
+            await Office.Until(() => _office.Work.Open().Any(w => w.Status == WorkStatus.InOffice), "desk again");
+            WorkItem _desk = _office.Work.Open().Single(w => w.Status == WorkStatus.InOffice);
+            Assert.Equal(("Dokumentum: mégis.txt", _no(2)), (_desk.Title, _desk.RegistryNo));
+
+            string _path = (await _client.Document(2))!.Entry.Path!;
+            _office.Claude.AdamScript.Enqueue(FakeClaude.Never);
+            await _client.Request(new OwnerRequest("k", "Nézzétek meg", "", false, new List<string> { _no(2) }));
+            Assert.Equal(Texts.DocumentBusy, await _client.RemoveDocument(2));
+            Assert.True(File.Exists(_path));
+            Assert.True(await _client.Cancel(_office.Work.Open().Single(w => w.Title == "Nézzétek meg").Id));
+            Assert.Null(await _client.RemoveDocument(2));
+            Assert.False(File.Exists(_path));
+            Assert.Empty(_office.Work.Open());
+        }
+    }
+
+    [Fact]
     public async Task Half_copied_file_is_left_alone_until_its_whole()
     {
         using (FakeNas _nas = new FakeNas())

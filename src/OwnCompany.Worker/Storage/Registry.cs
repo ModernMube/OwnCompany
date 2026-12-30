@@ -39,10 +39,12 @@ public class Registry
     }
 
     public bool Has(string mailId)
-        => _db.Count("SELECT (SELECT COUNT(*) FROM Registry WHERE MailId=$id) + (SELECT COUNT(*) FROM LeftOut WHERE MailId=$id)", ("$id", mailId)) > 0;
+        => _db.Count("SELECT (SELECT COUNT(*) FROM Registry WHERE MailId=$id) + (SELECT COUNT(*) FROM LeftOut WHERE MailId=$id) "
+            + "+ (SELECT COUNT(*) FROM Removed WHERE MailId=$id)", ("$id", mailId)) > 0;
 
     public DateTime? LastArrival(string account) => _db.Query("""
-        SELECT At FROM Registry WHERE Account=$account UNION ALL SELECT At FROM LeftOut WHERE Account=$account ORDER BY At DESC LIMIT 1
+        SELECT At FROM Registry WHERE Account=$account UNION ALL SELECT At FROM LeftOut WHERE Account=$account
+        UNION ALL SELECT At FROM Removed WHERE Account=$account ORDER BY At DESC LIMIT 1
         """, r => (DateTime?)Core.Db.ReadUtc(r, 0), ("$account", account)).FirstOrDefault();
 
     /// <summary>Puts a letter down for Brigi. The ~ says it has no number yet.</summary>
@@ -268,6 +270,37 @@ public class Registry
         return true;
     });
 
+    /// <summary>
+    /// The owner doesn't want it in the book any more. Only the number and Gmail's id are remembered, so neither of them comes back.
+    /// The destroy callback deals with the files, if it fails the document stays. A question about it on the desk is closed, any other open
+    /// task keeps it here. Returns why it can't go, or null.
+    /// </summary>
+    public string? Remove(long id, Action<RegistryEntry> destroy) => _db.InTransaction(s =>
+    {
+        if (_get(s, id) is not { } _entry) return null;
+        long _busy = s.Count("""
+            SELECT (SELECT COUNT(*) FROM Letters WHERE RegistryId=$id AND State IN ('Approved', 'Sending'))
+            + (SELECT COUNT(*) FROM WorkItems WHERE Status NOT IN ('Closed', 'Rejected') AND (Id IN (SELECT WorkItemId FROM Enclosures WHERE RegistryId=$id)
+                OR RegistryNo=$no AND NOT (Status='InOffice' AND OfficeKind='Question')))
+            """, ("$id", id), ("$no", _entry.No));
+        if (_busy > 0 || _entry.No.StartsWith('~')) return Texts.DocumentBusy;
+        WorkStore.EndAll(s, _entry.No);
+        s.Exec("""
+            INSERT INTO Removed(No, MailId, Account, At, RemovedAt) SELECT No, MailId, Account, At, $now FROM Registry WHERE Id=$id;
+            UPDATE WorkItems SET SourceRef='removed:' || Id WHERE RegistryNo=$no AND SourceType='file';
+            UPDATE WorkItems SET RegistryNo=NULL WHERE RegistryNo=$no;
+            UPDATE Bills SET RegistryNo=NULL WHERE RegistryNo=$no;
+            UPDATE Letters SET RegistryId=NULL WHERE RegistryId=$id;
+            DELETE FROM WorkFiles WHERE RegistryId=$id;
+            DELETE FROM Enclosures WHERE RegistryId=$id;
+            DELETE FROM Copies WHERE RegistryId=$id;
+            DELETE FROM RegistryIndex WHERE rowid=$id;
+            DELETE FROM Registry WHERE Id=$id;
+            """, ("$id", id), ("$no", _entry.No), ("$now", DateTime.UtcNow));
+        destroy(_entry);
+        return null;
+    });
+
     /// <summary>Every word has to be in there somewhere, accents don't matter and a beginning is enough. Newest first.</summary>
     public List<RegistryEntry> Find(string search, RegistryFilter filter, int count)
     {
@@ -352,7 +385,7 @@ public class Registry
     private static RegistryEntry? _get(DbSession s, long id)
         => s.Query($"SELECT {_columns} FROM Registry WHERE Id=$id", _read, ("$id", id)).FirstOrDefault();
 
-    /// <summary>Forgets the letter but for its id. False if it has a number, those stay in the book for good.</summary>
+    /// <summary>Forgets the letter but for its id. False if it has a number, only the owner can remove those.</summary>
     private static bool _leaveOut(DbSession s, long id, long bagId)
     {
         const string _isIt = "Id=$id AND BagId=$bag AND Kind IS NULL AND No LIKE '~%'";
@@ -360,14 +393,16 @@ public class Registry
         return s.Exec($"DELETE FROM Registry WHERE {_isIt}", ("$id", id), ("$bag", bagId)) > 0;
     }
 
-    /// <summary>B for what comes in, K for what goes out, both start again every year.</summary>
+    /// <summary>B for what comes in, K for what goes out, both start again every year. A removed one's number isn't given out again.</summary>
     private string _number(DbSession s, long id)
     {
         RegistryEntry _entry = _get(s, id)!;
         if (!_entry.No.StartsWith('~')) return _entry.No;
         string _letter = _entry.Direction == DocumentDirection.In ? "B" : "K";
         string _year = $"{_letter}-{_time.ToLocal(_entry.At).Year}/";
-        long _count = s.Count("SELECT MAX(CAST(substr(No, $from) AS INTEGER)) FROM Registry WHERE No LIKE $year", ("$from", _year.Length + 1), ("$year", _year + "%"));
+        long _count = s.Count("""
+            SELECT MAX(CAST(substr(No, $from) AS INTEGER)) FROM (SELECT No FROM Registry UNION ALL SELECT No FROM Removed) WHERE No LIKE $year
+            """, ("$from", _year.Length + 1), ("$year", _year + "%"));
         string _no = $"{_year}{_count + 1:0000}";
         s.Exec("""
             UPDATE Registry SET No=$no WHERE Id=$id;

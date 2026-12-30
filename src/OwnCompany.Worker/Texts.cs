@@ -167,6 +167,8 @@ public static class Texts
     public const string FileStuck = "Nem tudtam átvenni a sendboxból ezt a fájlt: {0}. {1} Ott marad, később újra próbálom.";
     public const string FileLost = "Nem találom a(z) {0} számú dokumentum fájlját a gépen, ezért nem került az irattárba: {1}. Ha megvan, add át újra Briginek.";
     public const string NoFile = "Ennek a dokumentumnak nincs meg a fájlja.";
+    public const string DocumentBusy = "Nyitott feladat vagy épp kimenő levél tartozik hozzá, ezért nem töröltem. Várd meg, amíg kész, vagy előbb állítsd le a feladatot.";
+    public const string CopyInTheWay = "Az előkeresett másolatát módosítottad, ezért semmit nem töröltem. Tedd át máshová, vagy döntsd el az Irodában, mi legyen vele, ha már rákérdeztem: {0}";
     public const string CopyChanged = "Módosított másolat: {0}";
     public const string CopyQuestion = "A(z) {0} előkeresett másolatát módosítottad, ezért nem töröltem. Mi legyen vele? Itt van: {1}\n\nAz eredeti változatlanul az irattárban van.";
     public const string NasNotSet = "Még nincs beállítva a NAS. Az OwnCompany beállításaiban tudod megadni.";

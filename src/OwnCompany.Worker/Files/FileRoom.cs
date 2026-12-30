@@ -5,7 +5,7 @@ namespace OwnCompany.Worker.Files;
 
 /// <summary>
 /// Everything that happens to the files themselves: handing in, archiving, getting back. It's plain program code, no agent decides
-/// about a copy or a delete, and nothing is deleted before another copy of it proved to be good.
+/// about a copy or a delete, and nothing is deleted before another copy of it proved to be good, unless the owner says so.
 /// </summary>
 public class FileRoom
 {
@@ -89,26 +89,18 @@ public class FileRoom
         NasException? _trouble = null;
         foreach (RegistryEntry _entry in _registry.ToArchive(DateTime.UtcNow.AddHours(-_options.ArchiveHours)))
         {
-            if (!File.Exists(_entry.Path))
-            {
-                _registry.SetFile(_entry.Id, null, _entry.Hash);
-                _audit.Write("archive", "file_missing", null, _entry.No);
-                _chat.Send("lost:" + _entry.No, string.Format(Texts.FileLost, _entry.No, _entry.Subject));
-                continue;
-            }
-            string _hash = DailyFolder.HashOf(_entry.Path);
-            if (_hash != _entry.Hash) _audit.Write("archive", "changed_since_registered", null, _entry.No);
-            string _name = _entry.Type == DocumentType.Mail ? DailyFolder.NameOf(_entry.No, _entry.Subject) + ".eml" : Path.GetFileName(_entry.Path);
-            string _folder = _entry.Direction == DocumentDirection.In ? NasLink.Inbox : NasLink.Outbox;
+            _door.Wait();
             try
             {
-                string _there = nas.Upload(_entry.Path, $"{_folder}/{_time.ToLocal(_entry.At):yyyy'/'MM}/{_name}");
-                _registry.SetArchived(_entry.Id, _there, _hash);
-                _audit.Write("archive", "archived", null, _entry.No);
+                if (_registry.Read(_entry.Id) != null) _putAway(nas, _entry);
             }
             catch (NasException ex) when (nas.IsAlive)
             {
                 _trouble = ex;
+            }
+            finally
+            {
+                _door.Release();
             }
         }
         foreach (RegistryEntry _entry in _registry.ToClear())
@@ -159,6 +151,48 @@ public class FileRoom
         }
     }
 
+    /// <summary>
+    /// Takes a document out of the registry together with every copy of its file, on the NAS too. All or nothing, so without the NAS an
+    /// archived one stays. Returns why it can't go, or null.
+    /// </summary>
+    public async Task<string?> Discard(long id)
+    {
+        await _door.WaitAsync();
+        try
+        {
+            if (_registry.Read(id)?.Entry is not { } _entry) return null;
+            List<(string path, string hash, bool isAsked)> _copies = _db.Query("""
+                SELECT Path, Hash, EXISTS(SELECT 1 FROM WorkItems w WHERE w.Id=Copies.WorkItemId AND w.Status='InOffice') FROM Copies WHERE RegistryId=$id
+                """, r => (r.GetString(0), r.GetString(1), r.GetBoolean(2)), ("$id", id));
+            foreach ((string path, string hash, bool isAsked) in _copies)
+                if (isAsked || File.Exists(path) && DailyFolder.HashOf(path) != hash) return string.Format(Texts.CopyInTheWay, path);
+            if (_entry.ArchivePath != null && !_nas.IsSet) return Texts.NasNotSet;
+
+            using (NasSession? _session = _entry.ArchivePath == null ? null : await _nas.Enter())
+            {
+                string? _problem = await Task.Run(() =>
+                {
+                    lock (_daily) return _registry.Remove(id, e =>
+                    {
+                        if (e.ArchivePath != null && _session!.Exists(e.ArchivePath)) _session.Delete(e.ArchivePath, false);
+                        foreach ((string path, _, _) in _copies) DailyFolder.Remove(path);
+                        if (e.Path != null) DailyFolder.Remove(e.Path);
+                    });
+                });
+                if (_problem == null) _audit.Write(Staff.Owner, "document_removed", null, _entry.No);
+                return _problem;
+            }
+        }
+        catch (Exception ex) when (ex is NasException or IOException or UnauthorizedAccessException)
+        {
+            return ex.Message;
+        }
+        finally
+        {
+            _door.Release();
+        }
+    }
+
     /// <summary>A copy goes after a day, the original is in the archive. If the owner worked on it, they get to decide.</summary>
     public void CleanCopies()
     {
@@ -201,6 +235,24 @@ public class FileRoom
         DailyFolder.Remove(_path);
         _db.Exec("DELETE FROM Copies WHERE WorkItemId=$id", ("$id", workId));
         return _registry.Accept(workId);
+    }
+
+    private void _putAway(NasSession nas, RegistryEntry entry)
+    {
+        if (!File.Exists(entry.Path))
+        {
+            _registry.SetFile(entry.Id, null, entry.Hash);
+            _audit.Write("archive", "file_missing", null, entry.No);
+            _chat.Send("lost:" + entry.No, string.Format(Texts.FileLost, entry.No, entry.Subject));
+            return;
+        }
+        string _hash = DailyFolder.HashOf(entry.Path);
+        if (_hash != entry.Hash) _audit.Write("archive", "changed_since_registered", null, entry.No);
+        string _name = entry.Type == DocumentType.Mail ? DailyFolder.NameOf(entry.No, entry.Subject) + ".eml" : Path.GetFileName(entry.Path);
+        string _folder = entry.Direction == DocumentDirection.In ? NasLink.Inbox : NasLink.Outbox;
+        string _there = nas.Upload(entry.Path, $"{_folder}/{_time.ToLocal(entry.At):yyyy'/'MM}/{_name}");
+        _registry.SetArchived(entry.Id, _there, _hash);
+        _audit.Write("archive", "archived", null, entry.No);
     }
 
     private void _pickUp(NasSession nas, string folder, Dictionary<string, NasFile> now)

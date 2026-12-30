@@ -17,7 +17,7 @@
         <ComboBox Grid.Column="2" ItemsSource="{Binding Statuses}" SelectedItem="{Binding Status}" HorizontalAlignment="Stretch" />
       </Grid>
       <TextBlock DockPanel.Dock="Top" Text="{Binding Message}" TextWrapping="Wrap" IsVisible="{Binding Message.Length}" Margin="0,0,0,12" />
-      <ListBox ItemsSource="{Binding Documents}" SelectedItem="{Binding Selected}" Background="Transparent">
+      <ListBox ItemsSource="{Binding Documents}" SelectedItem="{Binding Selected}" SelectedItems="{Binding Picked}" SelectionMode="Multiple" Background="Transparent">
         <ListBox.Styles>
           <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
           <Style Selector="ListBoxItem Border.paper">
@@ -75,6 +75,16 @@
             <Button Content="Lezárom" Command="{Binding CloseCommand}" IsVisible="{Binding CanClose}" ToolTip.Tip="Nincs vele több dolog. A folyamatban lévő munkát is leállítja" />
             <Button Content="Újranyitom" Command="{Binding ReopenCommand}" IsVisible="{Binding CanReopen}" />
             <Button Content="{Binding FileText}" Click="_showFile" />
+            <Button Name="RemoveButton" Content="{Binding RemoveText}" ToolTip.Tip="Végleg kiveszi az iktatóból. A listában Shift, Cmd vagy Ctrl billentyűvel többet is kijelölhetsz">
+              <Button.Flyout>
+                <Flyout>
+                  <StackPanel Spacing="10" MaxWidth="300">
+                    <TextBlock TextWrapping="Wrap" Text="{Binding RemoveQuestion}" />
+                    <Button Content="Igen, törlöm" Command="{Binding RemoveCommand}" Click="_closeFlyout" />
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
             <TextBlock IsVisible="{Binding Opened.IsMail, FallbackValue=False}" Text="Besorolás" VerticalAlignment="Center" FontWeight="SemiBold" />
             <ComboBox IsVisible="{Binding Opened.IsMail, FallbackValue=False}" ItemsSource="{Binding Sorts}" SelectedItem="{Binding SortedAs}" PlaceholderText="Besorolásra vár" ToolTip.Tip="Ha átírod, a feladó következő levelénél ezt is figyelembe veszi. A tájékoztató és a hirdetés lekerül az iktatóból" />
             <HyperlinkButton IsVisible="{Binding Opened.IsMail, FallbackValue=False}" NavigateUri="{Binding Opened.Link}" Content="Megnyitom a Gmailben" />

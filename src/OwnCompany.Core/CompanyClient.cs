@@ -159,6 +159,9 @@ public class CompanyClient : IDisposable
 
     public async Task<bool> ReopenDocument(long id) => _done(await _http.PostAsync($"/registry/{id}/reopen", null));
 
+    /// <summary>Out of the book for good, with its files. Returns why it can't be done, null if it went.</summary>
+    public async Task<string?> RemoveDocument(long id) => await _problem(await _patient.DeleteAsync($"/registry/{id}"));
+
     /// <summary>What happens to a copy the owner changed: gets a number of its own, or goes.</summary>
     public async Task<bool> SettleCopy(long workId, bool keep) => _done(await _patient.PostAsync($"/work/{workId}/copy?keep={keep}", null));
 

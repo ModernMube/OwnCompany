@@ -203,6 +203,8 @@ public static class CompanyApi
             => _done(registry.Close(id), audit, "document_closed", null, registry.Read(id)?.Entry.No ?? ""));
         app.MapPost("/registry/{id}/reopen", (long id, Registry registry, AuditLog audit)
             => _done(registry.Reopen(id), audit, "document_reopened", null, registry.Read(id)?.Entry.No ?? ""));
+        app.MapDelete("/registry/{id}", async (long id, FileRoom room)
+            => await room.Discard(id) is { } _problem ? Results.BadRequest(_problem) : Results.Ok());
         app.MapPut("/registry/{id}/kind", (long id, LetterKindEdit edit, Registry registry, AuditLog audit) =>
         {
             if (!registry.Correct(id, edit.Kind)) return Results.NotFound();

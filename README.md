@@ -218,6 +218,10 @@ az egyezett. Ha a NAS nem érhető el, minden a helyén marad, és Szintia egy n
 Az irattárból vissza lehet kérni egy iratot, az Iktatóban vagy Szintiától. A másolat a napi mappába kerül, és egy nap múlva törlődik. Ha közben
 módosult, a program előbb megkérdezi a tulajdonost.
 
+Fölösleges iratot csak a tulajdonos törölhet, az Iktatóban, akár többet is egyszerre. Az irat a fájljával együtt tűnik el, a napi mappából és az irattárból is, ezért archivált irat
+csak akkor törölhető, ha a NAS elérhető. A `Removed` tábla csak a számát és a Gmail-azonosítóját őrzi meg: a szám nem kerül újra kiosztásra, és a levél nem jön be még egyszer.
+Amihez nyitott feladat vagy épp kimenő levél tartozik, az marad. A számlából felvett tétel a Pénzügy lapon akkor is megmarad, ha az irat eltűnik.
+
 A nyitott feladatok határideje bekerül egy Google-naptárba, amelyet a program magának hoz létre (`calendar.app.created`, ezzel a tulajdonos többi naptárát
 nem látja). Ez egyirányú: a naptárban végzett módosítás nem jön vissza. Aki még e funkció előtt jelentkezett be, annak egyszer újra be kell lépnie.
 

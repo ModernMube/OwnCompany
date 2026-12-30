@@ -667,6 +667,20 @@ public class AppTests
         window.Height = 640;
         _shoot(window, "iktato-sotet-kicsi");
         Application.Current.RequestedThemeVariant = ThemeVariant.Light;
+
+        main.Registry.Picked.Add(main.Registry.Documents[1]);
+        Assert.Equal("2 irat törlése", main.Registry.RemoveText);
+        main.Registry.Type = main.Registry.Types[1];
+        await _until(main, () => main.Registry.Picked.Count == 2, "both still marked");
+        _click(window, "2 irat törlése");
+        _shoot(window, "iktato-torles");
+        Assert.Contains("A kijelölt 2 irat végleg kikerül az iktatóból", main.Registry.RemoveQuestion);
+        await main.Registry.RemoveCommand.ExecuteAsync(null);
+        Assert.Equal("2 irat törölve.", main.Registry.Message);
+        Assert.Empty(main.Registry.Documents);
+        Assert.False(main.Registry.HasOpened);
+        Assert.Empty(main.Registry.Picked);
+        window.GetVisualDescendants().OfType<RegistryView>().Single().FindControl<Button>("RemoveButton")!.Flyout!.Hide();
         _click(window, "Munkaterület");
         Assert.True(main.IsInWorkspace);
     });

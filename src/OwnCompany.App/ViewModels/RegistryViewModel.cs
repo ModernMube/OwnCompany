@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using OwnCompany.Core;
@@ -88,7 +89,15 @@ public partial class RegistryViewModel : ObservableObject
         _client = client;
         _type = Types[0];
         _status = Statuses[0];
+        Picked.CollectionChanged += (s, e) =>
+        {
+            OnPropertyChanged(nameof(RemoveText));
+            OnPropertyChanged(nameof(RemoveQuestion));
+        };
     }
+
+    /// <summary>Everything that's marked in the list, the opened one is among them.</summary>
+    public ObservableCollection<DocumentCard> Picked { get; } = new ObservableCollection<DocumentCard>();
 
     public Person Keeper => Person.Of(Staff.Brigi);
     public bool HasOpened => Opened != null;
@@ -97,6 +106,10 @@ public partial class RegistryViewModel : ObservableObject
     public bool CanClose => Opened?.IsClosed == false;
     public bool CanReopen => IsIncoming && !CanClose;
     public string FileText => Opened?.Entry is { Path: null, ArchivePath: not null } ? "Előveszem az irattárból" : "Megmutatom a fájlt";
+
+    public string RemoveText => Picked.Count > 1 ? $"{Picked.Count} irat törlése" : "Törlöm";
+    public string RemoveQuestion => (Picked.Count > 1 ? $"A kijelölt {Picked.Count} irat végleg kikerül az iktatóból a fájljaival" : "Ez az irat végleg kikerül az iktatóból a fájljával")
+        + " együtt, az irattárból is. Nem lehet visszahozni. Ami levélben jött, az a Gmailben megmarad.";
 
     public List<Choice<(DocumentDirection?, DocumentType?)>> Types { get; } = new List<Choice<(DocumentDirection?, DocumentType?)>>
     {
@@ -128,9 +141,11 @@ public partial class RegistryViewModel : ObservableObject
         {
             _entries = _fresh;
             long? _id = Selected?.Entry.Id;
+            HashSet<long> _picked = Picked.Select(d => d.Entry.Id).ToHashSet();
             _isRefilling = true;
             Documents = _fresh.Select(e => new DocumentCard(e)).ToList();
             Selected = Documents.FirstOrDefault(l => l.Entry.Id == _id);
+            if (Selected != null) foreach (DocumentCard _card in Documents.Where(d => _picked.Contains(d.Entry.Id) && !Picked.Contains(d))) Picked.Add(_card);
             _isRefilling = false;
             if (Selected == null) Opened = null;
         }
@@ -192,6 +207,23 @@ public partial class RegistryViewModel : ObservableObject
 
     [RelayCommand]
     private Task Reopen() => _change(_client.ReopenDocument);
+
+    /// <summary>One that can't go doesn't hold up the others.</summary>
+    [RelayCommand]
+    private Task Remove() => _try(async () =>
+    {
+        List<string> _said = new List<string>();
+        int _gone = 0;
+        foreach (DocumentCard _card in Picked.ToList())
+        {
+            string? _problem = await _client.RemoveDocument(_card.Entry.Id);
+            if (_problem == null) _gone++;
+            else _said.Add($"{_card.Entry.No}: {_problem}");
+        }
+        if (_gone > 0) _said.Insert(0, $"{_gone} irat törölve.");
+        await Update();
+        return string.Join("\n", _said);
+    });
 
     async partial void OnSearchChanged(string value) => await _try(Update);
     async partial void OnTypeChanged(Choice<(DocumentDirection?, DocumentType?)> value) => await _try(Update);

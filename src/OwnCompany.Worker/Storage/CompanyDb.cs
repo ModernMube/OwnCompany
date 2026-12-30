@@ -174,6 +174,13 @@ public class CompanyDb : Db
             Account TEXT NOT NULL,
             At TEXT NOT NULL);
 
+        CREATE TABLE IF NOT EXISTS Removed(
+            No TEXT PRIMARY KEY,
+            MailId TEXT NOT NULL,
+            Account TEXT NOT NULL,
+            At TEXT NOT NULL,
+            RemovedAt TEXT NOT NULL);
+
         CREATE TABLE IF NOT EXISTS WorkFiles(
             WorkItemId INTEGER NOT NULL REFERENCES WorkItems(Id),
             RegistryId INTEGER NOT NULL REFERENCES Registry(Id),

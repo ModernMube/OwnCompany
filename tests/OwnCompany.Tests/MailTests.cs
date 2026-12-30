@@ -53,6 +53,32 @@ public class MailTests
     }
 
     [Fact]
+    public async Task Removed_letter_leaves_the_desk_and_does_not_come_in_again()
+    {
+        await using (Office _office = new Office())
+        using (CompanyClient _client = _office.Client)
+        {
+            _office.ConnectGmail();
+            _office.Gmail.Receive("a1", "Éva <eva@example.com>", "Bemutató", "Mikor lenne jó?");
+            _office.Claude.BrigiScript.Enqueue(FakeClaude.Says("1 | reply | - | Időpontot kér."));
+            await _office.StartWorker();
+            await Office.Until(() => _office.Work.Open().Any(w => w.Status == WorkStatus.InOffice), "desk");
+            string _file = (await _client.Document(1))!.Entry.Path!;
+            Assert.Null(await _client.RemoveDocument(1));
+            Assert.Empty(_office.Work.Open());
+            Assert.False(File.Exists(_file));
+
+            _office.Gmail.Receive("a2", "Éva <eva@example.com>", "Másik", "Na?");
+            _office.Claude.BrigiScript.Enqueue(FakeClaude.Says("2 | reply | - | Sürget."));
+            await _client.CheckMail();
+            await Office.Until(() => _client.Registry("").Result.Count == 1, "only the new one");
+            RegistryEntry _new = Assert.Single(await _client.Registry(""));
+            Assert.Equal(("Másik", _no(2)), (_new.Subject, _new.No));
+            Assert.Single(_office.Gmail.Fetched, "a1");
+        }
+    }
+
+    [Fact]
     public async Task Same_letter_is_never_registered_twice_and_older_pages_come_too()
     {
         await using (Office _office = new Office())
